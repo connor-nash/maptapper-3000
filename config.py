@@ -6,8 +6,15 @@ SUMMARY_HOUR = 7
 SUMMARY_MINUTE = 0
 
 
+def mt_now() -> datetime:
+    return datetime.now(TIMEZONE)
+
+
 def mt_today():
-    return datetime.now(TIMEZONE).date()
+    return mt_now().date()
+
+
+TEAM_BATTLE_LAUNCH = TIMEZONE.localize(datetime(2026, 11, 30, 7, 0))
 
 EMBED_COLOR = 0x2ECC71  # Green
 
@@ -40,3 +47,31 @@ HANDICAP_WINDOW_DAYS = 30
 
 # Minimum games played before a player appears in the handicap leaderboard
 MIN_HANDICAP_GAMES = 5
+
+TEAMS = {
+    "magma": {
+        "name": "Team Magma",
+        "short": "Magma",
+        "emoji": "🌋",
+        "color": 0xE74C3C,
+        "role_name": "🌋 Team Magma",
+    },
+    "ocean": {
+        "name": "Team Ocean",
+        "short": "Ocean",
+        "emoji": "🌊",
+        "color": 0x3498DB,
+        "role_name": "🌊 Team Ocean",
+    },
+}
+
+TEAM_CHALLENGE_WEIGHTS = {
+    "drop2_avg": 3000,
+    "high_game": 2000,
+    "daily_sweeps": 1500,
+    "clutch_r5": 1000,
+    "most_100s": 1000,
+    "bungus_tax": -2000,
+    "lost_bud": -1000,
+    "fumble_tax": -1000,
+}

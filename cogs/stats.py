@@ -6,6 +6,7 @@ from discord.ext import commands
 
 import database as db
 import embeds
+import teams
 from config import mt_today
 
 
@@ -46,6 +47,7 @@ async def _build_player_stats(player_id: int) -> dict:
     fumbles = await db.get_player_fumble_count(player_id)
     perfect_rounds = await db.get_player_perfect_rounds_count(player_id)
     nice_count = await db.get_player_69_count(player_id)
+    team_wins, team_losses, team_ties = await db.get_player_team_record(player_id)
 
     return {
         "games_played": games_played,
@@ -59,6 +61,9 @@ async def _build_player_stats(player_id: int) -> dict:
         "perfect_rounds": perfect_rounds,
         "fumbles": fumbles,
         "nice_count": nice_count,
+        "team_wins": team_wins,
+        "team_losses": team_losses,
+        "team_ties": team_ties,
     }
 
 
@@ -76,7 +81,9 @@ class Stats(commands.Cog):
             return
 
         stats = await _build_player_stats(player["id"])
-        embed = embeds.player_stats_embed(interaction.user.display_name, stats)
+        embed = embeds.player_stats_embed(
+            interaction.user.display_name, stats, show_team_record=teams.is_team_battle_active()
+        )
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="stats", description="Show another player's MapTap stats")
@@ -89,7 +96,9 @@ class Stats(commands.Cog):
             return
 
         stats = await _build_player_stats(player["id"])
-        embed = embeds.player_stats_embed(user.display_name, stats)
+        embed = embeds.player_stats_embed(
+            user.display_name, stats, show_team_record=teams.is_team_battle_active()
+        )
         await interaction.followup.send(embed=embed)
 
 

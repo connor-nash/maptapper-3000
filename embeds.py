@@ -7,8 +7,8 @@ import json
 from datetime import date
 import discord
 from discord.utils import escape_markdown
-from config import EMBED_COLOR, MAPTAP_URL
-from database import _iso_week_date_range, compute_daily_highlights, compute_period_highlights
+from config import EMBED_COLOR, MAPTAP_URL, TEAMS
+from database import _iso_week_date_range, _row_discord_id, compute_daily_highlights, compute_period_highlights
 
 
 MEDAL = {1: "🥇", 2: "🥈", 3: "🥉"}
@@ -19,6 +19,17 @@ ALL_TIME_ROW_LIMIT = 15
 
 def _medal(rank: int) -> str:
     return MEDAL.get(rank, f"**{rank}.**")
+
+
+def _tagged_name(
+    username: str,
+    discord_id: str | None = None,
+    team_map: dict[str, str] | None = None,
+) -> str:
+    escaped = escape_markdown(username)
+    if team_map and discord_id and discord_id in team_map:
+        return f"{TEAMS[team_map[discord_id]]['emoji']} {escaped}"
+    return escaped
 
 
 def _add_list_field(embed: discord.Embed, name: str, lines: list[str]):
@@ -44,7 +55,13 @@ def _all_time_lines(rows: list) -> list[str]:
     return lines
 
 
-def daily_leaderboard_embed(game_date: str, scores: list) -> discord.Embed:
+def daily_leaderboard_embed(
+    game_date: str,
+    scores: list,
+    team_map: dict[str, str] | None = None,
+    team_battle_summary: dict | None = None,
+    day_label: str = "Yesterday's Scores",
+) -> discord.Embed:
     day = date.fromisoformat(game_date)
     embed = discord.Embed(
         title=f"📍 MapTap Daily — {day.strftime('%A, %b %-d')}",
@@ -55,12 +72,15 @@ def daily_leaderboard_embed(game_date: str, scores: list) -> discord.Embed:
     if not scores:
         embed.description = f"Play today's game at [maptap.gg]({MAPTAP_URL})"
         embed.add_field(name="No scores posted yet", value="Be the first!", inline=False)
+        if team_battle_summary:
+            _add_daily_team_field(embed, team_battle_summary, day_label)
         return embed
 
     lines = []
     for i, row in enumerate(scores, 1):
         rounds = " · ".join(str(r) for r in json.loads(row["round_scores"]))
-        lines.append(f"{MEDAL.get(i, f'{i}.')} {escape_markdown(row['username'])} — **{row['final_score']}**  ·  {rounds}")
+        name = _tagged_name(row["username"], _row_discord_id(row), team_map)
+        lines.append(f"{MEDAL.get(i, f'{i}.')} {name} — **{row['final_score']}**  ·  {rounds}")
     _add_list_field(embed, "Leaderboard", lines)
 
     h = compute_daily_highlights(scores)
@@ -70,40 +90,62 @@ def daily_leaderboard_embed(game_date: str, scores: list) -> discord.Embed:
     ]
     if h["shot"]:
         s = h["shot"]
+        shot_name = _tagged_name(s["username"], s.get("discord_id"), team_map)
         numbers.append(
-            f"🎯 Shot of the day: **{escape_markdown(s['username'])}** — {s['score']} on R{s['round']}, "
+            f"🎯 Shot of the day: **{shot_name}** — {s['score']} on R{s['round']}, "
             f"group avg {s['group_avg']:.0f} (+{s['value']:.0f})"
         )
     if h["whiff"]:
         w = h["whiff"]
+        whiff_name = _tagged_name(w["username"], w.get("discord_id"), team_map)
         numbers.append(
-            f"🫠 Whiff of the day: **{escape_markdown(w['username'])}** — {w['score']} on R{w['round']} "
+            f"🫠 Whiff of the day: **{whiff_name}** — {w['score']} on R{w['round']} "
             f"(−{w['cost']} pts)"
         )
     embed.add_field(name="📊 The Day in Numbers", value="\n".join(numbers), inline=False)
+    if team_battle_summary:
+        _add_daily_team_field(embed, team_battle_summary, day_label)
     return embed
 
 
-def _period_numbers_lines(h: dict, unit: str) -> list[str]:
+def _add_daily_team_field(embed: discord.Embed, summary: dict, day_label: str):
+    m_avg = summary.get("magma_day_avg")
+    o_avg = summary.get("ocean_day_avg")
+    m_day = f"{m_avg:.1f} avg" if m_avg is not None else "—"
+    o_day = f"{o_avg:.1f} avg" if o_avg is not None else "—"
+    embed.add_field(
+        name=f"⚔️ Week {summary['iso_week']} Team Battle",
+        value=(
+            f"Current Overall: 🌋 Magma **{summary['magma_points']:,}**  ·  🌊 Ocean **{summary['ocean_points']:,}**\n"
+            f"{day_label}: 🌋 {m_day}  ·  🌊 {o_day}"
+        ),
+        inline=False,
+    )
+
+
+def _period_numbers_lines(h: dict, unit: str, team_map: dict[str, str] | None = None) -> list[str]:
     hd = date.fromisoformat(h["hardest_day"]["game_date"])
     hg = h["high_game"]
     hg_d = date.fromisoformat(hg["game_date"])
+    hg_name = _tagged_name(hg["username"], hg.get("discord_id"), team_map)
     lines = [
         f"Group avg **{h['group_avg']:.0f}** · Hardest day: {hd.strftime('%a, %b %-d')} (avg {h['hardest_day']['avg']:.0f})",
-        f"⚡ High game of the {unit}: **{escape_markdown(hg['username'])}** — **{hg['score']}** ({hg_d.strftime('%a, %b %-d')})",
+        f"⚡ High game of the {unit}: **{hg_name}** — **{hg['score']}** ({hg_d.strftime('%a, %b %-d')})",
     ]
     if h["shot"]:
         s = h["shot"]
         sd = date.fromisoformat(s["game_date"])
+        shot_name = _tagged_name(s["username"], s.get("discord_id"), team_map)
         lines.append(
-            f"🎯 Shot of the {unit}: **{escape_markdown(s['username'])}** — {s['score']} on R{s['round']}, "
+            f"🎯 Shot of the {unit}: **{shot_name}** — {s['score']} on R{s['round']}, "
             f"group avg {s['group_avg']:.0f} (+{s['value']:.0f}, {sd.strftime('%b %-d')})"
         )
     if h["whiff"]:
         w = h["whiff"]
         wd = date.fromisoformat(w["game_date"])
+        whiff_name = _tagged_name(w["username"], w.get("discord_id"), team_map)
         lines.append(
-            f"🫠 Whiff of the {unit}: **{escape_markdown(w['username'])}** — {w['score']} on R{w['round']} "
+            f"🫠 Whiff of the {unit}: **{whiff_name}** — {w['score']} on R{w['round']} "
             f"(−{w['cost']} pts, {wd.strftime('%b %-d')})"
         )
     return lines
@@ -115,6 +157,7 @@ def weekly_leaderboard_embed(
     weekly_data: list,
     bungus: dict | None = None,
     week_scores: list | None = None,
+    team_map: dict[str, str] | None = None,
 ) -> discord.Embed:
     start_str, end_str = _iso_week_date_range(iso_year, iso_week)
     start_d, end_d = date.fromisoformat(start_str), date.fromisoformat(end_str)
@@ -135,7 +178,7 @@ def weekly_leaderboard_embed(
 
     by_avg = sorted(active, key=lambda x: x["weekly_avg"], reverse=True)
     avg_lines = [
-        f"{MEDAL.get(i, f'{i}.')} {escape_markdown(d['username'])} — **{d['weekly_avg']:.1f}**"
+        f"{MEDAL.get(i, f'{i}.')} {_tagged_name(d['username'], d.get('discord_id'), team_map)} — **{d['weekly_avg']:.1f}**"
         f"  ·  {d['best_score']} best  ·  {d['games_played']}/7 days"
         for i, d in enumerate(by_avg, 1)
     ]
@@ -143,13 +186,18 @@ def weekly_leaderboard_embed(
 
     h = compute_period_highlights(week_scores or [])
     if h:
-        embed.add_field(name="📊 The Week in Numbers", value="\n".join(_period_numbers_lines(h, "week")), inline=False)
+        embed.add_field(
+            name="📊 The Week in Numbers",
+            value="\n".join(_period_numbers_lines(h, "week", team_map)),
+            inline=False,
+        )
 
     if bungus:
         game_date = date.fromisoformat(bungus["game_date"])
+        bungus_name = _tagged_name(bungus["username"], bungus.get("discord_id"), team_map)
         embed.add_field(
             name="💩 Bungus Jones",
-            value=f"**{escape_markdown(bungus['username'])}** — **{bungus['worst_score']}** ({game_date.strftime('%a, %b %-d')})",
+            value=f"**{bungus_name}** — **{bungus['worst_score']}** ({game_date.strftime('%a, %b %-d')})",
             inline=False,
         )
 
@@ -314,7 +362,7 @@ def handicap_leaderboard_embed(entries: list) -> discord.Embed:
     return embed
 
 
-def player_stats_embed(username: str, stats: dict) -> discord.Embed:
+def player_stats_embed(username: str, stats: dict, show_team_record: bool = True) -> discord.Embed:
     embed = discord.Embed(
         title=f"📊 Stats — {username}",
         color=EMBED_COLOR,
@@ -330,6 +378,12 @@ def player_stats_embed(username: str, stats: dict) -> discord.Embed:
     embed.add_field(name="💯 Perfect Rounds", value=str(stats.get("perfect_rounds", 0)), inline=True)
     embed.add_field(name="🫗 Fumbles", value=str(stats.get("fumbles", 0)), inline=True)
     embed.add_field(name="🇰🇿 Nice", value=str(stats.get("nice_count", 0)), inline=True)
+    if show_team_record:
+        wins = stats.get("team_wins", 0)
+        losses = stats.get("team_losses", 0)
+        ties = stats.get("team_ties", 0)
+        record = f"{wins}W – {losses}L" + (f" – {ties}T" if ties else "")
+        embed.add_field(name="⚔️ Team Record", value=record, inline=True)
     return embed
 
 
@@ -349,6 +403,7 @@ def achievements_embed(username: str, achievements: list) -> discord.Embed:
         "get_a_life": "🤪 Get a Life",
         "mia": "🫧 MIA",
         "sixty_nine": "🇰🇿 Very Nice (69)",
+        "team_champion": "🏆 Team Champion",
     }
 
     if not achievements:
@@ -397,17 +452,207 @@ def daily_achievements_field(achievements: list) -> list[tuple[str, str]]:
     return fields
 
 
-def weekly_achievements_fields(achievements: list) -> list[tuple[str, str]]:
+def weekly_achievements_fields(
+    achievements: list,
+    team_map: dict[str, str] | None = None,
+) -> list[tuple[str, str]]:
     fields = []
     for a in achievements:
         if a["type"] == "lost_bud":
             m = a["metadata"]
+            name = _tagged_name(a["username"], a.get("discord_id"), team_map)
             fields.append((
                 "🗺️ I Think Yer Fuckin' Lost Bud",
-                f"**{a['username']}** scored **{m['score']}** on round {m['round']} "
+                f"**{name}** scored **{m['score']}** on round {m['round']} "
                 f"({m['date']}) — the worst single guess all week."
             ))
     return fields
+
+
+def _format_team_outcome(cat: dict) -> str:
+    outcome = cat["outcome"]
+    if outcome == "magma":
+        pts = cat["magma_pts"]
+        return f"🌋 {'+' if pts > 0 else ''}{pts:,}"
+    if outcome == "ocean":
+        pts = cat["ocean_pts"]
+        return f"🌊 {'+' if pts > 0 else ''}{pts:,}"
+    if outcome == "tie":
+        pts = cat["magma_pts"]
+        return f"🤝 {'+' if pts > 0 else ''}{pts:,} each"
+    return "Clean (0)" if cat["weight"] < 0 else "—"
+
+
+def _format_offender_holders(cat: dict) -> str:
+    detail = cat.get("detail")
+    if not detail or not detail.get("holders"):
+        return "No games yet"
+    parts = []
+    for h in detail["holders"]:
+        day = date.fromisoformat(h["game_date"]).strftime("%a")
+        emoji = TEAMS[h["team"]]["emoji"]
+        if cat["key"] == "lost_bud":
+            parts.append(f"{emoji} {escape_markdown(h['username'])} ({detail['score']}, R{h['round']} {day})")
+        else:
+            parts.append(f"{emoji} {escape_markdown(h['username'])} ({detail['score']}, {day})")
+    return ", ".join(parts)
+
+
+def team_battle_embed(
+    iso_year: int,
+    iso_week: int,
+    battle: dict | None,
+    is_final: bool = True,
+) -> discord.Embed:
+    start_str, end_str = _iso_week_date_range(iso_year, iso_week)
+    start_d, end_d = date.fromisoformat(start_str), date.fromisoformat(end_str)
+    span = f"{start_d.strftime('%b %-d')} – {end_d.strftime('%b %-d')} (Week {iso_week})"
+
+    if battle is None:
+        return discord.Embed(
+            title=f"⚔️ Team Battle — {span}",
+            description="No teams have been drafted for this week yet. Teams are snake-drafted every Monday at 7 AM MT.",
+            color=EMBED_COLOR,
+            url=MAPTAP_URL,
+        )
+
+    m_pts = battle["magma_points"]
+    o_pts = battle["ocean_points"]
+    winner = battle["winner"]
+
+    if battle["total_games"] == 0:
+        desc = "No games posted yet this week — first scores are on the clock!"
+        color = EMBED_COLOR
+    elif winner:
+        w_info = TEAMS[winner]
+        verb = "wins!" if is_final else "leads!"
+        tb = " *(Drop-2 Avg tiebreaker)*" if battle["tiebreaker_used"] else ""
+        desc = f"🏆 {w_info['emoji']} **{w_info['name']} {verb}** ({m_pts:,} to {o_pts:,}){tb}"
+        color = w_info["color"]
+    else:
+        desc = f"🤝 **All tied up!** ({m_pts:,} to {o_pts:,})"
+        color = EMBED_COLOR
+
+    title = f"⚔️ Team Battle Results — {span}" if is_final else f"⚔️ Live Team Battle — {span}"
+    embed = discord.Embed(title=title, description=desc, color=color, url=MAPTAP_URL)
+
+    for key in ("magma", "ocean"):
+        info = TEAMS[key]
+        pts = battle[f"{key}_points"]
+        names = ", ".join(escape_markdown(m["username"]) for m in battle["members"][key]) or "—"
+        embed.add_field(name=f"{info['emoji']} {info['name']} — {pts:,} pts", value=names, inline=False)
+
+    scorecard_lines = []
+    for c in battle["categories"]:
+        weight_str = f"+{c['weight']:,}" if c["weight"] > 0 else f"{c['weight']:,}"
+        outcome_str = _format_team_outcome(c)
+        if c["key"] in ("bungus_tax", "lost_bud"):
+            holders = _format_offender_holders(c)
+            scorecard_lines.append(f"{c['emoji']} **{c['label']}** ({weight_str}) · {holders} → **{outcome_str}**")
+        else:
+            scorecard_lines.append(
+                f"{c['emoji']} **{c['label']}** ({weight_str}) · 🌋 {c['magma_display']} vs 🌊 {c['ocean_display']} → **{outcome_str}**"
+            )
+    _add_list_field(embed, "📋 Challenge Scorecard", scorecard_lines)
+    return embed
+
+
+def team_draft_embed(iso_year: int, iso_week: int, prev_week: int, roster: list) -> discord.Embed:
+    start_str, end_str = _iso_week_date_range(iso_year, iso_week)
+    start_d, end_d = date.fromisoformat(start_str), date.fromisoformat(end_str)
+    embed = discord.Embed(
+        title=f"🧢 Week {iso_week} Team Draft — {start_d.strftime('%b %-d')} – {end_d.strftime('%b %-d')}",
+        description=(
+            f"Snake-drafted from Week {prev_week} Drop-2 averages. "
+            "Latecomers auto-join the smaller or underdog team when they post."
+        ),
+        color=EMBED_COLOR,
+        url=MAPTAP_URL,
+    )
+
+    for key in ("magma", "ocean"):
+        info = TEAMS[key]
+        members = [r for r in roster if r["team_key"] == key]
+        avg = sum(r["draft_avg"] for r in members) / len(members) if members else 0.0
+        picks = " · ".join(
+            f"#{r['draft_rank']} {escape_markdown(r['username'])} ({r['draft_avg']:.1f})"
+            if r["draft_rank"] is not None
+            else f"{escape_markdown(r['username'])}"
+            for r in members
+        )
+        embed.add_field(
+            name=f"{info['emoji']} {info['name']} (Draft Avg: {avg:.1f})",
+            value=picks or "—",
+            inline=False,
+        )
+
+    return embed
+
+
+def team_rules_embed() -> discord.Embed:
+    embed = discord.Embed(
+        title="⚔️ Weekly Team Battles — How It Works",
+        description=(
+            "Every Monday through Sunday, the server splits into two balanced teams—"
+            "🌋 **Team Magma** and 🌊 **Team Ocean**—to battle across weighted challenges "
+            "alongside the normal individual leaderboards."
+        ),
+        color=EMBED_COLOR,
+        url=MAPTAP_URL,
+    )
+    embed.add_field(
+        name="🧢 Monday Snake Draft (7:00 AM MT)",
+        value=(
+            "• **Who's in:** Everyone who posted at least 1 score during the prior week (Mon–Sun) is eligible for Monday's draft.\n"
+            "• **How teams are balanced:** Eligible players are ranked by their prior week's Drop-2 average and assigned in a **snake draft** "
+            "(1→🌋, 2→🌊, 3→🌊, 4→🌋, 5→🌋, 6→🌊…) so both teams start with even firepower.\n"
+            "• **Mid-week newcomers:** Didn't play last week? Your first score this week automatically drafts you onto whichever team has fewer players "
+            "(tiebreaker: lower pre-week draft average).\n"
+            "• **No-shows count:** Drafted players stay on their roster all week—missed days become 0s after your 2 drops, just like individual standings."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🎨 Team Colors, Badges & Daily Recaps",
+        value=(
+            "• **Discord chat & sidebar:** You'll receive a hoisted **🌋 Team Magma** or **🌊 Team Ocean** role so your name appears in your team's color "
+            "and groups under your team header.\n"
+            "• **Leaderboards:** Your 🌋 or 🌊 badge appears next to your name in Daily Recaps, Weekly Recaps, Highlights, and `/leaderboard`.\n"
+            "• **Daily updates:** Every 7 AM MT Daily Recap includes **Current Overall** team points and **Yesterday's Scores** averages."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🏆 Positive Challenges (+8,500 available)",
+        value=(
+            "• 🏆 **Drop-2 Avg (+3,000)** — Average of every teammate's Drop-2 weekly average (the heavyweight category).\n"
+            "• ⚡ **High Game (+2,000)** — Highest single game score posted by anyone on the team.\n"
+            "• 📅 **Daily Sweeps (+1,500)** — Most days (Mon–Sun) where your team's daily average beat the other team's.\n"
+            "• 🎯 **Clutch R5 (+1,000)** — Highest team average on Round 5 (the 3× finale round).\n"
+            "• 💯 **Most 100s (+1,000)** — Most perfect 100 rounds **per teammate** (scaled by roster size so odd matchups stay fair)."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="💀 Penalty Challenges (deducted from offending team)",
+        value=(
+            "• 💩 **Bungus Tax (−2,000)** — Team holding the week's single lowest game score.\n"
+            "• 🪓 **Lost Bud (−1,000)** — Team holding the week's single worst individual round (0–100).\n"
+            "• 🤦 **Fumble Tax (−1,000)** — Team with more Fumbles **per teammate** (0 penalty if both teams have 0)."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="⚖️ Ties, Crowning & Commands",
+        value=(
+            "• **Category ties:** Split 50/50 (e.g. +1,500 each, or −500 each if tied above 0 on a penalty).\n"
+            "• **Overall weekly tiebreaker:** Team Drop-2 Avg breaks any overall point tie.\n"
+            "• **Rewards:** At Monday's 7 AM MT recap, the winning team's players earn **🏆 Team Champion** and a W–L update in `/mystats`.\n"
+            "• **Commands:** `/leaderboard` (**⚔️ Teams** view) for live standings · `/teamrules` to view this guide anytime."
+        ),
+        inline=False,
+    )
+    return embed
 
 
 def monthly_achievements_fields(achievements: list) -> list[tuple[str, str]]:

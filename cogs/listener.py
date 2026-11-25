@@ -4,12 +4,15 @@ On valid parse: stores score, checks immediate achievements, reacts ✅.
 On invalid (looks like MapTap but can't parse): reacts ❌.
 """
 
+from datetime import date
 import discord
 from discord.ext import commands
 
 import database as db
 import achievements as ach
 import embeds
+import teams
+from config import TEAMS, mt_today
 from parser import parse_maptap_share, looks_like_maptap
 
 
@@ -77,9 +80,35 @@ class Listener(commands.Cog):
         if not inserted:
             # Already have a score for this player/date — silently ignore
             await message.add_reaction("✅")
+
+        # Auto-draft mid-week newcomers if teams are active for that game's ISO week
+        game_year, game_week, _ = date.fromisoformat(parsed.game_date).isocalendar()
+        joined_team = await teams.assign_latecomer(game_year, game_week, player_id)
+        if joined_team:
+            t_info = TEAMS[joined_team]
+            await message.add_reaction(t_info["emoji"])
+            await message.channel.send(
+                f"{t_info['emoji']} **{message.author.display_name}** has been drafted onto "
+                f"**{t_info['name']}** for Week {game_week}!"
+            )
+            if (game_year, game_week) == mt_today().isocalendar()[:2]:
+                await teams.assign_member_team_role(message.author, joined_team)
             return
 
         await message.add_reaction("✅")
+
+        # Auto-draft mid-week newcomers if teams are active for that game's ISO week
+        game_year, game_week, _ = date.fromisoformat(parsed.game_date).isocalendar()
+        joined_team = await teams.assign_latecomer(game_year, game_week, player_id)
+        if joined_team:
+            t_info = TEAMS[joined_team]
+            await message.add_reaction(t_info["emoji"])
+            await message.channel.send(
+                f"{t_info['emoji']} **{message.author.display_name}** has been drafted onto "
+                f"**{t_info['name']}** for Week {game_week}!"
+            )
+            if (game_year, game_week) == mt_today().isocalendar()[:2]:
+                await teams.assign_member_team_role(message.author, joined_team)
 
         # Check all-time top 3 shakeup
         post_rows = await db.get_all_time_leaderboard()

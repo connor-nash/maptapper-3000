@@ -40,6 +40,8 @@ class Admin(commands.Cog):
                 DELETE FROM scores;
                 DELETE FROM achievements;
                 DELETE FROM summaries_posted;
+                DELETE FROM weekly_teams;
+                DELETE FROM weekly_team_results;
                 DELETE FROM players;
             """)
             await db_conn.commit()

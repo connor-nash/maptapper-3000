@@ -56,6 +56,29 @@ async def init_db():
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS weekly_teams (
+                iso_year INTEGER NOT NULL,
+                iso_week INTEGER NOT NULL,
+                player_id INTEGER NOT NULL REFERENCES players(id),
+                team_key TEXT NOT NULL,
+                draft_rank INTEGER,
+                draft_avg REAL NOT NULL DEFAULT 0,
+                joined_midweek INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY (iso_year, iso_week, player_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS weekly_team_results (
+                iso_year INTEGER NOT NULL,
+                iso_week INTEGER NOT NULL,
+                winner_team TEXT,
+                magma_points INTEGER NOT NULL,
+                ocean_points INTEGER NOT NULL,
+                tiebreaker_used INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT DEFAULT (datetime('now')),
+                PRIMARY KEY (iso_year, iso_week)
+            );
         """)
         await db.commit()
         # Migration: add is_legacy column if it doesn't exist yet
@@ -361,30 +384,34 @@ async def get_player_achievements(player_id: int) -> list:
 
 # --- Weekly / Monthly helpers ---
 
+def _row_discord_id(row) -> Optional[str]:
+    return row["discord_id"] if "discord_id" in row.keys() else None
+
+
 def compute_daily_highlights(scores: list) -> dict:
     from config import ROUND_WEIGHTS
-    players = [(row["username"], json.loads(row["round_scores"])) for row in scores]
+    players = [(row["username"], _row_discord_id(row), json.loads(row["round_scores"])) for row in scores]
     count = len(players)
-    round_avgs = [sum(rounds[i] for _, rounds in players) / count for i in range(5)]
+    round_avgs = [sum(rounds[i] for _, _, rounds in players) / count for i in range(5)]
     hardest_idx = min(range(5), key=lambda i: round_avgs[i])
 
     shot = None
     if count >= 2:
-        for name, rounds in players:
+        for name, did, rounds in players:
             for i, score in enumerate(rounds):
                 # Compare against everyone else so a player can't drag the baseline toward themselves.
                 others_avg = (round_avgs[i] * count - score) / (count - 1)
                 value = (score - others_avg) * ROUND_WEIGHTS[i]
                 if value > 0 and (shot is None or value > shot["value"]):
-                    shot = {"username": name, "round": i + 1, "score": score,
+                    shot = {"username": name, "discord_id": did, "round": i + 1, "score": score,
                             "group_avg": others_avg, "value": value}
 
     whiff = None
-    for name, rounds in players:
+    for name, did, rounds in players:
         for i, score in enumerate(rounds):
             cost = (100 - score) * ROUND_WEIGHTS[i]
             if cost > 0 and (whiff is None or cost > whiff["cost"]):
-                whiff = {"username": name, "round": i + 1, "score": score, "cost": cost}
+                whiff = {"username": name, "discord_id": did, "round": i + 1, "score": score, "cost": cost}
 
     return {
         "group_avg": sum(row["final_score"] for row in scores) / count,
@@ -427,6 +454,7 @@ def compute_period_highlights(all_scores: list) -> dict | None:
         "hardest_day": {"game_date": hardest_date, "avg": hardest_avg},
         "high_game": {
             "username": best_row["username"],
+            "discord_id": _row_discord_id(best_row),
             "score": best_row["final_score"],
             "game_date": best_row["game_date"],
         },
@@ -456,7 +484,12 @@ async def compute_weekly_scores(iso_year: int, iso_week: int) -> list[dict]:
     for row in all_scores:
         pid = row["discord_id"]
         if pid not in player_scores:
-            player_scores[pid] = {"discord_id": row["discord_id"], "username": row["username"], "daily_scores": []}
+            player_scores[pid] = {
+                "player_id": row["player_id"],
+                "discord_id": row["discord_id"],
+                "username": row["username"],
+                "daily_scores": [],
+            }
         player_scores[pid]["daily_scores"].append(row["final_score"])
 
     results = []
@@ -468,6 +501,7 @@ async def compute_weekly_scores(iso_year: int, iso_week: int) -> list[dict]:
         weekly_avg = weekly_total / 5 if kept else 0
         best = max(daily) if daily else 0
         results.append({
+            "player_id": data["player_id"],
             "discord_id": data["discord_id"],
             "username": data["username"],
             "weekly_score": weekly_total,
@@ -481,7 +515,7 @@ async def compute_weekly_scores(iso_year: int, iso_week: int) -> list[dict]:
     for p in all_players:
         if p["discord_id"] not in existing_ids and not p["discord_id"].startswith("seed:"):
             results.append({
-                "discord_id": p["discord_id"], "username": p["username"],
+                "player_id": p["id"], "discord_id": p["discord_id"], "username": p["username"],
                 "weekly_score": 0, "weekly_avg": 0.0, "best_score": 0, "games_played": 0,
             })
 
@@ -603,3 +637,112 @@ async def link_player(username: str, real_discord_id: str) -> bool:
 
         await db.commit()
         return True
+
+
+# --- Weekly Teams ---
+
+async def get_weekly_teams(iso_year: int, iso_week: int) -> list:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            """SELECT wt.*, p.discord_id, p.username
+               FROM weekly_teams wt
+               JOIN players p ON wt.player_id = p.id
+               WHERE wt.iso_year = ? AND wt.iso_week = ?
+               ORDER BY wt.team_key, wt.draft_rank IS NULL, wt.draft_rank, p.username""",
+            (iso_year, iso_week),
+        )
+        return await cursor.fetchall()
+
+
+async def get_team_map_for_week(iso_year: int, iso_week: int) -> dict[str, str]:
+    rows = await get_weekly_teams(iso_year, iso_week)
+    return {row["discord_id"]: row["team_key"] for row in rows}
+
+
+async def get_team_map_for_date(game_date: str) -> dict[str, str]:
+    iso_year, iso_week, _ = date.fromisoformat(game_date).isocalendar()
+    return await get_team_map_for_week(iso_year, iso_week)
+
+
+async def save_weekly_team_member(
+    iso_year: int,
+    iso_week: int,
+    player_id: int,
+    team_key: str,
+    draft_rank: Optional[int],
+    draft_avg: float,
+    joined_midweek: bool = False,
+):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT OR IGNORE INTO weekly_teams
+               (iso_year, iso_week, player_id, team_key, draft_rank, draft_avg, joined_midweek)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (iso_year, iso_week, player_id, team_key, draft_rank, draft_avg, 1 if joined_midweek else 0),
+        )
+        await db.commit()
+
+
+async def save_weekly_team_roster(iso_year: int, iso_week: int, entries: list[dict]):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.executemany(
+            """INSERT OR IGNORE INTO weekly_teams
+               (iso_year, iso_week, player_id, team_key, draft_rank, draft_avg, joined_midweek)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    iso_year,
+                    iso_week,
+                    e["player_id"],
+                    e["team_key"],
+                    e.get("draft_rank"),
+                    e.get("draft_avg", 0.0),
+                    1 if e.get("joined_midweek") else 0,
+                )
+                for e in entries
+            ],
+        )
+        await db.commit()
+
+
+async def save_weekly_team_result(
+    iso_year: int,
+    iso_week: int,
+    winner_team: Optional[str],
+    magma_points: int,
+    ocean_points: int,
+    tiebreaker_used: bool = False,
+):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT OR IGNORE INTO weekly_team_results
+               (iso_year, iso_week, winner_team, magma_points, ocean_points, tiebreaker_used)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (iso_year, iso_week, winner_team, magma_points, ocean_points, 1 if tiebreaker_used else 0),
+        )
+        await db.commit()
+
+
+async def get_player_team_record(player_id: int) -> tuple[int, int, int]:
+    """Returns (wins, losses, ties) for completed weekly team battles the player participated in."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute(
+            """SELECT wt.team_key, r.winner_team
+               FROM weekly_teams wt
+               JOIN weekly_team_results r
+                 ON wt.iso_year = r.iso_year AND wt.iso_week = r.iso_week
+               WHERE wt.player_id = ?""",
+            (player_id,),
+        )
+        rows = await cursor.fetchall()
+    wins = losses = ties = 0
+    for row in rows:
+        if row["winner_team"] is None:
+            ties += 1
+        elif row["winner_team"] == row["team_key"]:
+            wins += 1
+        else:
+            losses += 1
+    return wins, losses, ties

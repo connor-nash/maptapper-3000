@@ -48,9 +48,10 @@ MapTapper 3000 is a Discord bot that tracks daily scores for the geography game 
 | `database.py` | All SQLite reads/writes via aiosqlite. Schema init, migrations, every query. |
 | `parser.py` | Parses raw MapTap share text into a `ParsedScore` dataclass. |
 | `achievements.py` | All achievement detection logic (immediate, daily, weekly, monthly). |
+| `teams.py` | Weekly snake draft, mid-week latecomers, weighted challenges, and Discord team role sync. |
 | `embeds.py` | All Discord embed builders. No business logic — formatting only. |
-| `cogs/listener.py` | `on_message` handler. Parses scores, writes to DB, fires immediate achievements and shakeup embeds. |
-| `cogs/leaderboard.py` | `/leaderboard` slash command with daily/weekly/monthly/alltime/handicap views. |
+| `cogs/listener.py` | `on_message` handler. Parses scores, writes to DB, drafts mid-week latecomers, fires immediate achievements and shakeup embeds. |
+| `cogs/leaderboard.py` | `/leaderboard` slash command (with dynamic `teams` view) and `/teamrules` command. |
 | `cogs/stats.py` | `/mystats` and `/stats @user` slash commands. |
 | `cogs/achievements_cmd.py` | `/achievements` slash command. |
 | `cogs/admin.py` | `/admin` command group: set-channel, reset, status, link-player. |
@@ -104,6 +105,13 @@ MONTH_DROPS = 8                              # Lowest scores dropped each month 
 
 HANDICAP_WINDOW_DAYS = 30                    # Rolling average window for handicap calculation
 MIN_HANDICAP_GAMES = 5                       # Minimum games played before player appears in handicap leaderboard
+
+TEAMS = { ... }                              # Team Magma (🌋, 0xE74C3C) and Team Ocean (🌊, 0x3498DB)
+TEAM_CHALLENGE_WEIGHTS = {                   # Weighted team challenge points (1000s scale)
+    "drop2_avg": 3000, "high_game": 2000, "daily_sweeps": 1500,
+    "clutch_r5": 1000, "most_100s": 1000,
+    "bungus_tax": -2000, "lost_bud": -1000, "fumble_tax": -1000,
+}
 ```
 
 **Environment variables:**
@@ -157,7 +165,7 @@ class ParsedScore:
     "player_id": int,
     "achievement_type": str,  # "perfect_score" | "turkey" | "fumble" | "twinsies" | "lost_bud" |
                               # "most_improved" | "get_a_life" | "mia" | "sixty_nine" |
-                              # "cliff" | "deja_vu" |
+                              # "cliff" | "deja_vu" | "team_champion" |
                               # "score_milestone_{N}" | "perfect_round_milestone_{N}"
     "period": str,            # game date "YYYY-MM-DD" (immediate) | "YYYY-W{ww}" (weekly) | "YYYY-MM" (monthly)
     "metadata": str,          # JSON or NULL — structure varies by type

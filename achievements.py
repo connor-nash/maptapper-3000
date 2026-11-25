@@ -48,6 +48,18 @@ def _projected_score_without_worst(round_scores: list[int]) -> tuple[int, int]:
     return int(projected), worst_idx
 
 
+def is_fumble(round_scores: list[int]) -> tuple[bool, dict]:
+    projected, worst_idx = _projected_score_without_worst(round_scores)
+    worst_round_score = round_scores[worst_idx]
+    avg_others = (sum(round_scores) - worst_round_score) / 4
+    triggered = projected >= FUMBLE_PROJECTED_THRESHOLD and (avg_others - worst_round_score) >= 40
+    return triggered, {
+        "projected": projected,
+        "worst_round": worst_idx + 1,
+        "worst_score": worst_round_score,
+    }
+
+
 async def check_immediate_achievements(
     player_id: int,
     round_scores: list[int],
@@ -104,19 +116,13 @@ async def check_immediate_achievements(
                 results.append({"type": "perfect_round_milestone", "metadata": {"milestone": milestone, "total": total_perfect}})
 
     # Fumble: a single bad round killed a projected 960+ game
-    projected, worst_idx = _projected_score_without_worst(round_scores)
-    worst_round_score = round_scores[worst_idx]
-    avg_others = (sum(round_scores) - worst_round_score) / 4
-    if projected >= FUMBLE_PROJECTED_THRESHOLD and (avg_others - worst_round_score) >= 40:
+    fumbled, fumble_meta = is_fumble(round_scores)
+    if fumbled:
         already = await db.has_achievement(player_id, "fumble", game_date)
         if not already:
-            await db.record_achievement(player_id, "fumble", game_date,
-                {"projected": projected, "actual": final_score,
-                 "worst_round": worst_idx + 1, "worst_score": worst_round_score})
-            results.append({"type": "fumble", "metadata": {
-                "projected": projected, "actual": final_score,
-                "worst_round": worst_idx + 1, "worst_score": worst_round_score,
-            }})
+            meta = {**fumble_meta, "actual": final_score}
+            await db.record_achievement(player_id, "fumble", game_date, meta)
+            results.append({"type": "fumble", "metadata": meta})
 
     # Déjà Vu: compare to most recent prior score
     prev = await db.get_player_previous_score(player_id, game_date)

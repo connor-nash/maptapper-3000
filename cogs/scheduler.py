@@ -14,7 +14,9 @@ from discord.ext import commands, tasks
 import database as db
 import achievements as ach
 import embeds
-from config import TIMEZONE, SUMMARY_HOUR, SUMMARY_MINUTE, mt_today
+import teams
+from cogs.leaderboard import enable_team_commands
+from config import SUMMARY_HOUR, SUMMARY_MINUTE, mt_now, mt_today
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ class Scheduler(commands.Cog):
 
     @tasks.loop(minutes=1)
     async def check_summaries(self):
-        now = datetime.now(TIMEZONE)
+        now = mt_now()
         if (now.hour, now.minute) < (SUMMARY_HOUR, SUMMARY_MINUTE):
             return
         await self._post_pending_summaries()
@@ -71,11 +73,18 @@ class Scheduler(commands.Cog):
         # Always target the most recently completed week/month so a missed Monday or 1st still posts.
         last_week = today - timedelta(days=today.weekday() + 7)
         iso_year, iso_week, _ = last_week.isocalendar()
-        weekly_posted = await self._post_once("weekly", f"{iso_year}-W{iso_week:02d}",
+        prev_period = f"{iso_year}-W{iso_week:02d}"
+        weekly_posted = await self._post_once("weekly", prev_period,
                                               lambda: self._post_weekly_summary(channel, iso_year, iso_week))
         if weekly_posted:
             await self._run_safely("Bungus crowning",
                                    lambda: self._crown_bungus_jones(channel.guild, iso_year, iso_week))
+
+        if teams.is_team_battle_active():
+            await self._sync_team_commands()
+            await self._process_team_results(channel, iso_year, iso_week, prev_period)
+            curr_year, curr_week, _ = today.isocalendar()
+            await self._process_team_draft(channel, curr_year, curr_week, iso_year, iso_week)
 
         last_month = today.replace(day=1) - timedelta(days=1)
         await self._post_once("monthly", f"{last_month.year:04d}-{last_month.month:02d}",
@@ -134,7 +143,15 @@ class Scheduler(commands.Cog):
 
     async def _post_daily_summary(self, channel: discord.TextChannel, for_date: date):
         scores = await db.get_scores_for_date(for_date.isoformat())
-        embed = embeds.daily_leaderboard_embed(for_date.isoformat(), scores)
+        team_summary = await teams.get_daily_team_summary(for_date.isoformat())
+        team_map = team_summary["team_map"] if team_summary else None
+        embed = embeds.daily_leaderboard_embed(
+            for_date.isoformat(),
+            scores,
+            team_map=team_map,
+            team_battle_summary=team_summary,
+            day_label="Yesterday's Scores",
+        )
 
         daily_achievements = await ach.check_daily_achievements(for_date.isoformat())
         for name, value in embeds.daily_achievements_field(daily_achievements):
@@ -146,14 +163,88 @@ class Scheduler(commands.Cog):
         weekly_data = await db.compute_weekly_scores(iso_year, iso_week)
         bungus = await db.get_weekly_bungus(iso_year, iso_week)
         week_scores = await db.get_scores_for_week(iso_year, iso_week)
+        team_map = await db.get_team_map_for_week(iso_year, iso_week)
 
-        embed = embeds.weekly_leaderboard_embed(iso_year, iso_week, weekly_data, bungus, week_scores)
+        embed = embeds.weekly_leaderboard_embed(
+            iso_year, iso_week, weekly_data, bungus, week_scores, team_map=team_map
+        )
 
         weekly_achievements = await ach.check_weekly_achievements(iso_year, iso_week)
-        for name, value in embeds.weekly_achievements_fields(weekly_achievements):
+        for name, value in embeds.weekly_achievements_fields(weekly_achievements, team_map=team_map):
             embed.add_field(name=name, value=value, inline=False)
 
         await channel.send(embed=embed)
+
+    async def _process_team_results(
+        self, channel: discord.TextChannel, iso_year: int, iso_week: int, period: str
+    ):
+        if await db.is_summary_posted("team_results", period):
+            return
+        battle = await teams.compute_team_battle(iso_year, iso_week)
+        if battle is None:
+            await db.mark_summary_posted("team_results", period)
+            return
+
+        async def post_results():
+            embed = embeds.team_battle_embed(iso_year, iso_week, battle, is_final=True)
+            await channel.send(embed=embed)
+            await db.save_weekly_team_result(
+                iso_year,
+                iso_week,
+                battle["winner"],
+                battle["magma_points"],
+                battle["ocean_points"],
+                battle["tiebreaker_used"],
+            )
+            if battle["winner"]:
+                for m in battle["members"][battle["winner"]]:
+                    if not await db.has_achievement(m["player_id"], "team_champion", period):
+                        await db.record_achievement(
+                            m["player_id"],
+                            "team_champion",
+                            period,
+                            {"team": battle["winner"], "points": battle[f"{battle['winner']}_points"]},
+                        )
+
+        await self._post_once("team_results", period, post_results)
+
+    async def _sync_team_commands(self):
+        tree = getattr(self.bot, "tree", None)
+        if tree is None or tree.get_command("teamrules") is not None:
+            return
+        enable_team_commands(self.bot)
+        await self._run_safely("Sync team slash commands", lambda: tree.sync())
+
+    async def _process_team_draft(
+        self,
+        channel: discord.TextChannel,
+        curr_year: int,
+        curr_week: int,
+        prev_year: int,
+        prev_week: int,
+    ):
+        curr_period = f"{curr_year}-W{curr_week:02d}"
+        if await db.is_summary_posted("team_draft", curr_period):
+            return
+
+        roster = await teams.draft_weekly_teams(curr_year, curr_week, prev_year, prev_week)
+        if not roster:
+            await self._run_safely("Clear team roles", lambda: teams.sync_team_roles(channel.guild, []))
+            await db.mark_summary_posted("team_draft", curr_period)
+            return
+
+        posted = await self._post_once(
+            "team_draft",
+            curr_period,
+            lambda: channel.send(embed=embeds.team_draft_embed(curr_year, curr_week, prev_week, roster)),
+        )
+        if posted:
+            await self._post_once(
+                "team_rules",
+                "initial",
+                lambda: channel.send(embed=embeds.team_rules_embed()),
+            )
+            await self._run_safely("Sync team roles", lambda: teams.sync_team_roles(channel.guild, roster))
 
     async def _crown_bungus_jones(self, guild: discord.Guild, iso_year: int, iso_week: int):
         bungus = await db.get_weekly_bungus(iso_year, iso_week)

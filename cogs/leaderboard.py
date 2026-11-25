@@ -4,7 +4,31 @@ from discord.ext import commands
 
 import database as db
 import embeds
+import teams
 from config import HANDICAP_WINDOW_DAYS, MIN_HANDICAP_GAMES, mt_today
+
+
+async def _teamrules_callback(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    await interaction.followup.send(embed=embeds.team_rules_embed(), ephemeral=True)
+
+
+teamrules_command = app_commands.Command(
+    name="teamrules",
+    description="Explain how Weekly Team Battles and the snake draft work",
+    callback=_teamrules_callback,
+)
+
+
+def enable_team_commands(bot: commands.Bot):
+    """Register the Teams leaderboard choice and /teamrules command once launched."""
+    cog = bot.get_cog("Leaderboard")
+    if cog is not None:
+        choices = cog.leaderboard._params["view"].choices
+        if all(c.value != "teams" for c in choices):
+            choices.insert(-1, app_commands.Choice(name="⚔️ Teams", value="teams"))
+    if bot.tree.get_command("teamrules") is None:
+        bot.tree.add_command(teamrules_command)
 
 
 class Leaderboard(commands.Cog):
@@ -27,14 +51,30 @@ class Leaderboard(commands.Cog):
 
         if view == "daily":
             scores = await db.get_scores_for_date(now.isoformat())
-            embed = embeds.daily_leaderboard_embed(now.isoformat(), scores)
+            team_summary = await teams.get_daily_team_summary(now.isoformat())
+            team_map = team_summary["team_map"] if team_summary else None
+            embed = embeds.daily_leaderboard_embed(
+                now.isoformat(),
+                scores,
+                team_map=team_map,
+                team_battle_summary=team_summary,
+                day_label="Today's Scores",
+            )
 
         elif view == "weekly":
             iso_year, iso_week, _ = now.isocalendar()
             weekly_data = await db.compute_weekly_scores(iso_year, iso_week)
             bungus = await db.get_weekly_bungus(iso_year, iso_week)
             week_scores = await db.get_scores_for_week(iso_year, iso_week)
-            embed = embeds.weekly_leaderboard_embed(iso_year, iso_week, weekly_data, bungus, week_scores)
+            team_map = await db.get_team_map_for_week(iso_year, iso_week)
+            embed = embeds.weekly_leaderboard_embed(
+                iso_year, iso_week, weekly_data, bungus, week_scores, team_map=team_map
+            )
+
+        elif view == "teams":
+            iso_year, iso_week, _ = now.isocalendar()
+            battle = await teams.compute_team_battle(iso_year, iso_week)
+            embed = embeds.team_battle_embed(iso_year, iso_week, battle, is_final=False)
 
         elif view == "monthly":
             monthly_data = await db.compute_monthly_scores(now.year, now.month)

@@ -5,6 +5,8 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 import database as db
+import teams
+from cogs.leaderboard import enable_team_commands
 
 load_dotenv()
 TOKEN = os.environ["DISCORD_TOKEN"]
@@ -25,6 +27,8 @@ class MapTapper(commands.Bot):
         await self._seed_legacy_scores()
         for cog in COGS:
             await self.load_extension(cog)
+        if teams.is_team_battle_active():
+            enable_team_commands(self)
         await self.tree.sync()
         print(f"Synced slash commands.")
 
