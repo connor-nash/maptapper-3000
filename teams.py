@@ -245,8 +245,8 @@ def _compute_day_breakdown(
     }
 
 
-async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
-    """Compute the full play-by-play daily points and weekly bonus leaders."""
+async def compute_team_battle(iso_year: int, iso_week: int, include_bonuses: bool = True) -> Optional[dict]:
+    """Compute daily play-by-play points and (when include_bonuses=True) final weekly bonuses."""
     roster = await db.get_weekly_teams(iso_year, iso_week)
     if not roster:
         return None
@@ -279,14 +279,14 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
         for k in ("magma", "ocean")
     }
 
-    ww = TEAM_WEEKLY_WEIGHTS
     all_team_scores = team_scores["magma"] + team_scores["ocean"]
     total_games = len(all_team_scores)
-
     game_avg = {
         k: (sum(s["final_score"] for s in team_scores[k]) / len(team_scores[k])) if team_scores[k] else 0.0
         for k in ("magma", "ocean")
     }
+
+    ww = TEAM_WEEKLY_WEIGHTS
     high_game = {
         k: max(team_scores[k], key=lambda s: s["final_score"], default=None)
         for k in ("magma", "ocean")
@@ -372,11 +372,11 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
             "magma_pts": pts_bud[0], "ocean_pts": pts_bud[1], "outcome": pts_bud[2],
         },
     ]
-
-    bonus_points = {
-        k: sum(b[f"{k}_pts"] for b in bonuses)
-        for k in ("magma", "ocean")
-    }
+    bonus_points = (
+        {k: sum(b[f"{k}_pts"] for b in bonuses) for k in ("magma", "ocean")}
+        if include_bonuses
+        else {"magma": 0, "ocean": 0}
+    )
     magma_points = running_points["magma"] + bonus_points["magma"]
     ocean_points = running_points["ocean"] + bonus_points["ocean"]
 
@@ -412,7 +412,7 @@ async def get_daily_team_battle(game_date: str) -> Optional[dict]:
     if not is_team_battle_active():
         return None
     iso_year, iso_week, _ = date.fromisoformat(game_date).isocalendar()
-    battle = await compute_team_battle(iso_year, iso_week)
+    battle = await compute_team_battle(iso_year, iso_week, include_bonuses=False)
     if battle is None:
         return None
     day = next((d for d in battle["days"] if d["game_date"] == game_date), None)

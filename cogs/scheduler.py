@@ -47,7 +47,9 @@ class Scheduler(commands.Cog):
     async def before_check(self):
         await self.bot.wait_until_ready()
         try:
-            await self._post_pending_summaries()
+            now = mt_now()
+            if (now.hour, now.minute) >= (SUMMARY_HOUR, SUMMARY_MINUTE):
+                await self._post_pending_summaries()
             await self._check_shakeup_catchup()
         except Exception:
             log.exception("Startup catch-up failed")

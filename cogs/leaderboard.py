@@ -66,7 +66,7 @@ class Leaderboard(commands.Cog):
 
         elif view == "teams":
             iso_year, iso_week, _ = now.isocalendar()
-            battle = await teams.compute_team_battle(iso_year, iso_week)
+            battle = await teams.compute_team_battle(iso_year, iso_week, include_bonuses=False)
             embed = embeds.team_battle_embed(iso_year, iso_week, battle, is_final=False)
 
         elif view == "monthly":

@@ -149,8 +149,17 @@ def test_team_battle_scoring_positives_negatives_and_ties(isolated_db):
     assert "Team Magma wins 5,400 to 550" in embed.description
     field_names = [f.name for f in embed.fields]
     assert "📅 Monday (Nov 23)" in field_names
-    assert "🏆 Weekly Bonuses (Final)" in field_names
+    assert "🏆 Weekly Bonuses" in field_names
     assert "👥 Rosters" in field_names
+
+    # Mid-week live view excludes weekly bonuses from points, but previews (Current Standings)
+    live_battle = asyncio.run(teams.compute_team_battle(2026, 48, include_bonuses=False))
+    assert live_battle["magma_points"] == 1700
+    assert live_battle["ocean_points"] == 50
+    live_embed = embeds.team_battle_embed(2026, 48, live_battle, is_final=False)
+    live_fields = {f.name: f.value for f in live_embed.fields}
+    assert "🏆 Weekly Bonuses (Current Standings)" in live_fields
+    assert "only added to the score once the week ends" in live_fields["🏆 Weekly Bonuses (Current Standings)"]
 
 
 def test_inactive_teammate_and_tie_splitting(isolated_db):
@@ -302,7 +311,8 @@ def test_scheduler_end_to_end_draft_daily_and_results(isolated_db, monkeypatch):
     team_fields = {f.name: f.value for f in team_daily_embed.fields}
     assert "1 of 1 played" in team_fields["🌋 Team Magma — Monday"]
     assert "Beat Ocean's daily average" in team_fields["🌋 Team Magma — Monday"]
-    assert "🏆 Weekly Bonuses (Current Leaders)" in team_fields
+    assert "🏆 Weekly Bonuses (Current Standings)" in team_fields
+    assert "only added to the score once the week ends" in team_fields["🏆 Weekly Bonuses (Current Standings)"]
 
     # Next Monday Dec 7 (Week 50): posts W49 Team Battle Results, awards team_champion, drafts W50
     ch3 = FakeChannel()

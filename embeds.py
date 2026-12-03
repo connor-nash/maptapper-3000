@@ -477,21 +477,30 @@ def _bonus_detail(b: dict) -> str:
     )
 
 
-def _bonus_lines(bonuses: list[dict]) -> list[str]:
+def _bonus_lines(bonuses: list[dict], is_final: bool = True) -> list[str]:
     lines = []
     for b in bonuses:
         outcome = b["outcome"]
         if outcome == "none":
-            lines.append(f"{b['emoji']} {b['label']} — No games yet")
+            lines.append(f"{b['emoji']} {b['label']} ({_fmt_pts(b['weight'])}) — No games yet")
             continue
         detail = _bonus_detail(b)
         detail_str = f" ({detail})" if detail else ""
-        if outcome == "tie":
+        if not is_final:
+            if outcome == "tie":
+                status = "Tied"
+            else:
+                emoji = TEAMS[outcome]["emoji"]
+                status = f"{emoji} holds" if b["weight"] < 0 else f"{emoji} leads"
+            lines.append(f"{b['emoji']} **{b['label']} ({_fmt_pts(b['weight'])}):** {status}{detail_str}")
+        elif outcome == "tie":
             lines.append(f"**{_fmt_pts(b['magma_pts'])} each** — {b['label']}{detail_str}")
         else:
             emoji = TEAMS[outcome]["emoji"]
             pts = b[f"{outcome}_pts"]
             lines.append(f"**{_fmt_pts(pts)} to {emoji}** — {b['label']}{detail_str}")
+    if not is_final and bonuses:
+        lines.append("*Still up for grabs — only added to the score once the week ends.*")
     return lines
 
 
@@ -525,8 +534,8 @@ def daily_team_battle_embed(game_date: str, battle: dict, day: dict | None) -> d
         embed.add_field(name=f"{info['emoji']} {info['name']} — {day_name}", value=value, inline=False)
 
     embed.add_field(
-        name="🏆 Weekly Bonuses (Current Leaders)",
-        value="\n".join(_bonus_lines(battle["bonuses"])),
+        name="🏆 Weekly Bonuses (Current Standings)",
+        value="\n".join(_bonus_lines(battle["bonuses"], is_final=False)),
         inline=False,
     )
     return embed
@@ -584,8 +593,13 @@ def team_battle_embed(
             day_lines.append(f"{TEAMS[key]['emoji']} **{_fmt_pts(t['total'])}:** {summary}")
         _add_list_field(embed, f"📅 {d_obj.strftime('%A (%b %-d)')}", day_lines)
 
-    bonus_title = "🏆 Weekly Bonuses (Final)" if is_final else "🏆 Weekly Bonuses (Current Leaders)"
-    embed.add_field(name=bonus_title, value="\n".join(_bonus_lines(battle["bonuses"])), inline=False)
+    if battle["bonuses"]:
+        bonus_title = "🏆 Weekly Bonuses" if is_final else "🏆 Weekly Bonuses (Current Standings)"
+        embed.add_field(
+            name=bonus_title,
+            value="\n".join(_bonus_lines(battle["bonuses"], is_final=is_final)),
+            inline=False,
+        )
 
     roster_lines = [
         f"{TEAMS[k]['emoji']} " + (", ".join(escape_markdown(m["username"]) for m in battle["members"][k]) or "—")
@@ -671,14 +685,14 @@ def team_rules_embed() -> discord.Embed:
         inline=False,
     )
     embed.add_field(
-        name="🏆 Weekly Bonuses (Decided Sunday Night)",
+        name="🏆 Weekly Bonuses (Awarded at Week's End)",
         value=(
             "• 🏆 **Best team average for the week:** +2,500\n"
             "• ⚡ **Highest single game of the week:** +1,500\n"
             "• 🎯 **Best Round 5 average:** +1,000\n"
             "• 💩 **Worst game of the week:** −500\n"
             "• 🪓 **Worst single round of the week:** −300\n"
-            "*(Bonus ties split 50/50. Overall ties break on weekly team average.)*"
+            "*(Mid-week standings are shown as a preview, but points only count once the week ends! Ties split 50/50; overall ties break on weekly team average.)*"
         ),
         inline=False,
     )
