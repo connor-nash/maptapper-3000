@@ -210,8 +210,9 @@ class ParsedScore:
 
 **`bot_config` table keys:**
 ```
-"score_channel_id"   # Discord channel ID (string) where scores are watched and summaries post
-"last_top3"          # JSON: [{"username": str, "best_score": int}, ...] — last announced all-time top 3
+"score_channel_id"        # Discord channel ID (string) where scores are watched and summaries post
+"last_top3"               # JSON: [{"username": str, "best_score": int}, ...] — last announced all-time top 3
+"maxg_cheat_alert_fired"  # "1" once MaxG's one-time >930 cheat callout has triggered
 ```
 
 ---

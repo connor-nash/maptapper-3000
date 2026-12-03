@@ -12,7 +12,7 @@ import database as db
 import achievements as ach
 import embeds
 import teams
-from config import TEAMS, mt_today
+from config import CHEAT_ALERT_THRESHOLD, MAXG_DISCORD_ID, TEAMS, mt_today
 from parser import parse_maptap_share, looks_like_maptap
 
 
@@ -143,6 +143,21 @@ class Listener(commands.Cog):
                 message.author.display_name, str(message.author.id), achievement
             )
             await message.channel.send(embed=embed)
+
+        if (
+            str(message.author.id) == MAXG_DISCORD_ID
+            and parsed.final_score > CHEAT_ALERT_THRESHOLD
+            and not await db.get_config("maxg_cheat_alert_fired")
+        ):
+            await db.set_config("maxg_cheat_alert_fired", "1")
+            await message.add_reaction("🚨")
+            await message.channel.send(
+                embed=embeds.cheat_detected_embed(
+                    message.author.display_name,
+                    parsed.round_scores,
+                    parsed.final_score,
+                )
+            )
 
 
 async def setup(bot: commands.Bot):

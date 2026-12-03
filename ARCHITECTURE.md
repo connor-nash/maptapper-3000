@@ -47,6 +47,7 @@ When a user pastes a MapTap share into the configured channel:
    - Compares new all-time bottom 3 personal-worst scores against `pre_low_rows`. If the bottom-3 worst scores changed, calls `embeds.shame_board_embed()` and posts it.
    - `ach.check_immediate_achievements(player_id, round_scores, final_score, game_date)` — checks perfect score, turkey, score milestones, perfect-round milestones, sixty_nine, cliff, deja_vu. Each type is idempotent (checks `has_achievement` before recording). Returns list of triggered achievement dicts.
    - For each triggered achievement, posts an immediate embed to the channel.
+   - One-time prank check: if `message.author.id == MAXG_DISCORD_ID`, `final_score > CHEAT_ALERT_THRESHOLD` (930), and `bot_config.maxg_cheat_alert_fired` is unset, marks it fired, reacts `🚨`, and posts `embeds.cheat_detected_embed()`.
 
 ---
 

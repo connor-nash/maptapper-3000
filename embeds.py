@@ -747,3 +747,50 @@ def immediate_achievement_embed(username: str, discord_id: str, achievement: dic
         embed = discord.Embed(title="Achievement Unlocked", description=f"**{username}**: {t}", color=EMBED_COLOR)
 
     return embed
+
+
+def _maxg_forensic_reason(round_scores: list[int], final_score: int) -> str:
+    r1, r2, r3, r4, r5 = round_scores
+    reasons = [
+        f"Round 4 ({r4}) and Round 5 ({r5}) weighted precision exceeds historical 3× multiplier baselines by +3.8σ "
+        f"(expected: {final_score - 47}, actual: {final_score}). Score provisionally logged pending review.",
+        f"Telemetry on this {final_score} submission (R1={r1}, R3={r3}, R5={r5}) triggered heuristic flag #409-B: "
+        "suspiciously low mouse-pan entropy after Round 2. Score provisionally logged pending review.",
+    ]
+
+    perfect_idxs = [i + 1 for i, s in enumerate(round_scores) if s == 100]
+    if perfect_idxs:
+        reasons.insert(
+            0,
+            f"Round {perfect_idxs[0]} (100) paired with a {r4}/{r5} closing split yields a 0.0003% probability "
+            "of not having Google Maps open on a second monitor. Score provisionally logged pending review.",
+        )
+
+    for i in range(4):
+        if abs(round_scores[i] - round_scores[i + 1]) <= 1:
+            reasons.insert(
+                0,
+                f"Consecutive rounds R{i + 1} ({round_scores[i]}) and R{i + 2} ({round_scores[i + 1]}) exhibit "
+                "non-human coordinate clustering (p < 0.0004), matching a known StreetView zoom-script signature. "
+                "Score provisionally logged pending review.",
+            )
+            break
+
+    return reasons[final_score % len(reasons)]
+
+
+def cheat_detected_embed(username: str, round_scores: list[int], final_score: int) -> discord.Embed:
+    embed = discord.Embed(
+        title="🚨 CHEATING DETECTED",
+        description=f"Suspicious activity flagged on **{escape_markdown(username)}**'s **{final_score}** submission.",
+        color=0xE74C3C,
+        url=MAPTAP_URL,
+    )
+    embed.add_field(
+        name="🔍 Forensic Finding",
+        value=_maxg_forensic_reason(round_scores, final_score),
+        inline=False,
+    )
+    confidence = f"99.{final_score % 9 + 1}%"
+    embed.set_footer(text=f"Confidence: {confidence}")
+    return embed
