@@ -57,7 +57,7 @@ All slash commands follow the same pattern: `defer()` → DB queries → `follow
 
 **`/leaderboard [view]`** (`cogs/leaderboard.py`):
 - Default view: `alltime`. Options: alltime, daily, weekly, monthly, handicap (plus `teams` once `teams.is_team_battle_active()` is true).
-- `daily` → `db.get_scores_for_date(mt_today())` + `teams.get_daily_team_summary(mt_today())` → `embeds.daily_leaderboard_embed` (includes team badges, "The Day in Numbers", and compact current-week Team Battle progress when teams exist)
+- `daily` → `db.get_scores_for_date(mt_today())` + `db.get_team_map_for_date(mt_today())` → `embeds.daily_leaderboard_embed` (includes team badges and "The Day in Numbers")
 - `weekly` → `db.compute_weekly_scores(iso_year, iso_week)` + `db.get_weekly_bungus(iso_year, iso_week)` + `db.get_scores_for_week(iso_year, iso_week)` + `db.get_team_map_for_week(iso_year, iso_week)` → `embeds.weekly_leaderboard_embed` (includes team badges and "The Week in Numbers" highlights)
 - `monthly` → `db.compute_monthly_scores(year, month)` + `db.get_scores_for_month(year, month)` → `embeds.monthly_leaderboard_embed` (includes "The Month in Numbers" highlights via `db.compute_period_highlights`)
 - `teams` → `teams.compute_team_battle(iso_year, iso_week)` → `embeds.team_battle_embed` (live scorecard and rosters for `🌋 Team Magma` vs `🌊 Team Ocean`)
@@ -89,7 +89,7 @@ All slash commands follow the same pattern: `defer()` → DB queries → `follow
 
 **`_post_pending_summaries()`** also runs on startup (catch-up):
 - Checks `summaries_posted` table before posting each summary type, and wraps each post in `_run_safely` so one failed summary never blocks the others or marks itself posted.
-- **Daily** — posts yesterday's summary (`daily_leaderboard_embed` + `twinsies` daily achievements + team badges and compact `Team Battle` field when teams exist for that week).
+- **Daily** — posts yesterday's summary (`daily_leaderboard_embed` + `twinsies` daily achievements + team badges), followed by a separate `daily_team_battle_embed` showing yesterday's play-by-play points breakdown and live weekly bonus leaders when teams exist for that week.
 - **Weekly** — targets the most recently completed ISO week (`today - timedelta(days=today.weekday() + 7)`). Posts weekly leaderboard, `lost_bud` achievement, and crowns `Bungus Jones` for the week's worst single score (even if Monday was missed).
 - **Team Results (`team_results`)** — gated behind `teams.is_team_battle_active()`. If teams existed for the completed week, posts `team_battle_embed`, saves the final outcome in `weekly_team_results`, and awards `team_champion` achievements to winning teammates.
 - **Team Draft (`team_draft`)** — gated behind `teams.is_team_battle_active()`. Syncs `/teamrules` and `/leaderboard` `teams` view on launch, snake-drafts eligible players (those with ≥1 game in the completed week) into `🌋 Team Magma` and `🌊 Team Ocean` for the current ISO week, posts `team_draft_embed` (plus `team_rules_embed` once on the very first draft via `team_rules` / `initial`), and syncs hoisted colored Discord roles.

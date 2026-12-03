@@ -65,15 +65,22 @@ TEAMS = {
     },
 }
 
-TEAM_CHALLENGE_WEIGHTS = {
-    "drop2_avg": 3000,
-    "high_game": 2000,
-    "daily_sweeps": 1500,
+TEAM_DAILY_WEIGHTS = {
+    "daily_avg_win": 500,
+    "daily_top3": [400, 200, 100],
+    "perfect_round": 100,
+    "score_950": 200,
+    "score_1000": 500,
+    "daily_bungus": -150,
+    "fumble": -200,
+}
+
+TEAM_WEEKLY_WEIGHTS = {
+    "team_avg": 2500,
+    "high_game": 1500,
     "clutch_r5": 1000,
-    "most_100s": 1000,
-    "bungus_tax": -2000,
-    "lost_bud": -1000,
-    "fumble_tax": -1000,
+    "weekly_bungus": -500,
+    "lost_bud": -300,
 }
 
 MAXG_DISCORD_ID = "1560362751275171884"

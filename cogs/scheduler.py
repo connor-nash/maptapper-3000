@@ -143,21 +143,22 @@ class Scheduler(commands.Cog):
 
     async def _post_daily_summary(self, channel: discord.TextChannel, for_date: date):
         scores = await db.get_scores_for_date(for_date.isoformat())
-        team_summary = await teams.get_daily_team_summary(for_date.isoformat())
-        team_map = team_summary["team_map"] if team_summary else None
-        embed = embeds.daily_leaderboard_embed(
-            for_date.isoformat(),
-            scores,
-            team_map=team_map,
-            team_battle_summary=team_summary,
-            day_label="Yesterday's Scores",
-        )
+        team_map = await db.get_team_map_for_date(for_date.isoformat()) if teams.is_team_battle_active() else None
+        embed = embeds.daily_leaderboard_embed(for_date.isoformat(), scores, team_map=team_map)
 
         daily_achievements = await ach.check_daily_achievements(for_date.isoformat())
         for name, value in embeds.daily_achievements_field(daily_achievements):
             embed.add_field(name=name, value=value, inline=False)
 
         await channel.send(embed=embed)
+
+        daily_battle = await teams.get_daily_team_battle(for_date.isoformat())
+        if daily_battle:
+            await channel.send(
+                embed=embeds.daily_team_battle_embed(
+                    for_date.isoformat(), daily_battle["battle"], daily_battle["day"]
+                )
+            )
 
     async def _post_weekly_summary(self, channel: discord.TextChannel, iso_year: int, iso_week: int):
         weekly_data = await db.compute_weekly_scores(iso_year, iso_week)

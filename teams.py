@@ -1,5 +1,5 @@
 """
-Weekly team draft, mid-week latecomer assignment, weighted challenges, and Discord role sync.
+Weekly team draft, mid-week latecomer assignment, hybrid play-by-play scoring, and Discord role sync.
 """
 
 import json
@@ -11,7 +11,7 @@ import discord
 
 import achievements as ach
 import database as db
-from config import TEAMS, TEAM_CHALLENGE_WEIGHTS, TEAM_BATTLE_LAUNCH, TIMEZONE, mt_now
+from config import TEAMS, TEAM_BATTLE_LAUNCH, TEAM_DAILY_WEIGHTS, TEAM_WEEKLY_WEIGHTS, TIMEZONE, mt_now
 
 log = logging.getLogger(__name__)
 
@@ -89,17 +89,6 @@ def _score_positive(magma_val: float, ocean_val: float, weight: int) -> tuple[in
     return 0, weight, "ocean"
 
 
-def _score_negative_rate(magma_val: float, ocean_val: float, weight: int) -> tuple[int, int, str]:
-    if magma_val == 0 and ocean_val == 0:
-        return 0, 0, "none"
-    if abs(magma_val - ocean_val) < 1e-9:
-        half = int(weight / 2)
-        return half, half, "tie"
-    if magma_val > ocean_val:
-        return weight, 0, "magma"
-    return 0, weight, "ocean"
-
-
 def _score_single_offender(has_magma: bool, has_ocean: bool, weight: int) -> tuple[int, int, str]:
     if has_magma and has_ocean:
         half = int(weight / 2)
@@ -111,8 +100,153 @@ def _score_single_offender(has_magma: bool, has_ocean: bool, weight: int) -> tup
     return 0, 0, "none"
 
 
+def _daily_top3_awards(day_scores: list, member_team: dict[str, str], prizes: list[int]) -> dict[str, tuple[int, list[tuple[int, int]]]]:
+    """Return {team_key: (points, [(rank, score), ...])} splitting tied places cleanly."""
+    ranked = sorted(day_scores, key=lambda s: s["final_score"], reverse=True)
+    awards: dict[str, list[tuple[int, int, int]]] = {"magma": [], "ocean": []}
+
+    idx = 0
+    while idx < len(ranked) and idx < len(prizes):
+        score = ranked[idx]["final_score"]
+        tie_group = [ranked[idx]]
+        while idx + len(tie_group) < len(ranked) and ranked[idx + len(tie_group)]["final_score"] == score:
+            tie_group.append(ranked[idx + len(tie_group)])
+
+        pool = sum(prizes[idx : idx + len(tie_group)])
+        each_pts = pool // len(tie_group)
+        if each_pts > 0:
+            for row in tie_group:
+                tk = member_team[row["discord_id"]]
+                awards[tk].append((idx + 1, score, each_pts))
+        idx += len(tie_group)
+
+    result = {}
+    for k in ("magma", "ocean"):
+        pts = sum(x[2] for x in awards[k])
+        places = [(x[0], x[1]) for x in awards[k]]
+        result[k] = (pts, places)
+    return result
+
+
+def _format_top3_label(places: list[tuple[int, int]]) -> str:
+    if len(places) == 3 and [r for r, _ in places] == [1, 2, 3]:
+        scores = ", ".join(str(s) for _, s in places)
+        return f"Top 3 sweep ({scores})"
+    parts = [f"#{r} ({s})" for r, s in places]
+    return " & ".join(parts) + (" score" if len(parts) == 1 else " scores")
+
+
+def _compute_day_breakdown(
+    game_date: str,
+    day_scores: list,
+    members: dict[str, list[dict]],
+    member_team: dict[str, str],
+) -> dict:
+    dw = TEAM_DAILY_WEIGHTS
+    by_team = {"magma": [], "ocean": []}
+    for row in day_scores:
+        tk = member_team.get(row["discord_id"])
+        if tk:
+            by_team[tk].append(row)
+
+    avgs = {
+        k: (sum(s["final_score"] for s in by_team[k]) / len(by_team[k])) if by_team[k] else None
+        for k in ("magma", "ocean")
+    }
+
+    events: dict[str, list[tuple[int, str, str]]] = {"magma": [], "ocean": []}
+
+    # 1. Daily team average win
+    m_avg = avgs["magma"] if avgs["magma"] is not None else 0.0
+    o_avg = avgs["ocean"] if avgs["ocean"] is not None else 0.0
+    if m_avg > o_avg:
+        events["magma"].append((dw["daily_avg_win"], "Beat Ocean's daily average", "beat team avg"))
+    elif o_avg > m_avg:
+        events["ocean"].append((dw["daily_avg_win"], "Beat Magma's daily average", "beat team avg"))
+    elif by_team["magma"] and by_team["ocean"]:
+        half = dw["daily_avg_win"] // 2
+        events["magma"].append((half, "Tied daily average", "tied team avg"))
+        events["ocean"].append((half, "Tied daily average", "tied team avg"))
+
+    # 2. Daily Top 3
+    top3 = _daily_top3_awards(day_scores, member_team, dw["daily_top3"])
+    for k in ("magma", "ocean"):
+        pts, places = top3[k]
+        if pts > 0:
+            label = _format_top3_label(places)
+            events[k].append((pts, label, label.lower()))
+
+    # 3. Perfect 100s, 950+/1000 games, and fumbles
+    for k in ("magma", "ocean"):
+        count_100 = 0
+        count_950 = 0
+        count_1000 = 0
+        fumble_names = []
+        for s in by_team[k]:
+            rounds = json.loads(s["round_scores"])
+            count_100 += sum(1 for r in rounds if r == 100)
+            if s["final_score"] == 1000:
+                count_1000 += 1
+            elif s["final_score"] >= 950:
+                count_950 += 1
+            if ach.is_fumble(rounds)[0]:
+                fumble_names.append(s["username"])
+
+        if count_100:
+            pts = count_100 * dw["perfect_round"]
+            noun = "perfect 100" if count_100 == 1 else "perfect 100s"
+            short = f"{count_100} perfect" + ("s" if count_100 > 1 else "")
+            events[k].append((pts, f"{count_100} {noun}", short))
+
+        big_pts = count_950 * dw["score_950"] + count_1000 * dw["score_1000"]
+        if big_pts:
+            big_total = count_950 + count_1000
+            if count_1000 and count_950:
+                desc = f"{count_1000} perfect 1000 & {count_950} of 950+"
+                short = f"{big_total} huge games"
+            elif count_1000:
+                desc = f"{count_1000} perfect 1000" + ("s" if count_1000 > 1 else "")
+                short = desc
+            else:
+                desc = f"{count_950} game" + ("s" if count_950 > 1 else "") + " of 950+"
+                short = f"{count_950}× 950+"
+            events[k].append((big_pts, desc, short))
+
+        if fumble_names:
+            f_pts = len(fumble_names) * dw["fumble"]
+            names_str = ", ".join(fumble_names)
+            noun = "fumble" if len(fumble_names) == 1 else "fumbles"
+            events[k].append((f_pts, f"{len(fumble_names)} {noun} ({names_str})", f"{len(fumble_names)} {noun}"))
+
+    # 4. Daily Bungus (worst score of the day)
+    if day_scores:
+        min_score = min(s["final_score"] for s in day_scores)
+        worst = [s for s in day_scores if s["final_score"] == min_score]
+        has_m = any(member_team[s["discord_id"]] == "magma" for s in worst)
+        has_o = any(member_team[s["discord_id"]] == "ocean" for s in worst)
+        b_m, b_o, _ = _score_single_offender(has_m, has_o, dw["daily_bungus"])
+        for k, pts in (("magma", b_m), ("ocean", b_o)):
+            if pts < 0:
+                names = ", ".join(s["username"] for s in worst if member_team[s["discord_id"]] == k)
+                events[k].append((pts, f"Worst score of the day ({names} {min_score})", f"worst game ({min_score})"))
+
+    return {
+        "game_date": game_date,
+        "teams": {
+            k: {
+                "played": len(by_team[k]),
+                "roster_size": len(members[k]),
+                "avg": avgs[k],
+                "total": sum(e[0] for e in events[k]),
+                "events": events[k],
+            }
+            for k in ("magma", "ocean")
+        },
+    }
+
+
 async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
-    """Compute the full weighted scorecard for a week's team battle."""
+    """Compute the full play-by-play daily points and weekly bonus leaders."""
     roster = await db.get_weekly_teams(iso_year, iso_week)
     if not roster:
         return None
@@ -126,63 +260,42 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
 
     member_team = {r["discord_id"]: r["team_key"] for r in roster}
     week_scores = await db.get_scores_for_week(iso_year, iso_week)
-    weekly_data = await db.compute_weekly_scores(iso_year, iso_week)
-    weekly_avg_by_did = {d["discord_id"]: d["weekly_avg"] for d in weekly_data}
 
     team_scores = {"magma": [], "ocean": []}
+    by_date: dict[str, list] = {}
     for row in week_scores:
         tk = member_team.get(row["discord_id"])
         if tk:
             team_scores[tk].append(row)
+            by_date.setdefault(row["game_date"], []).append(row)
 
-    total_games = len(team_scores["magma"]) + len(team_scores["ocean"])
-    w = TEAM_CHALLENGE_WEIGHTS
+    days = [
+        _compute_day_breakdown(d, by_date[d], members, member_team)
+        for d in sorted(by_date)
+    ]
 
-    drop2 = {
-        k: sum(weekly_avg_by_did.get(m["discord_id"], 0.0) for m in members[k]) / len(members[k])
+    running_points = {
+        k: sum(day["teams"][k]["total"] for day in days)
+        for k in ("magma", "ocean")
+    }
+
+    ww = TEAM_WEEKLY_WEIGHTS
+    all_team_scores = team_scores["magma"] + team_scores["ocean"]
+    total_games = len(all_team_scores)
+
+    game_avg = {
+        k: (sum(s["final_score"] for s in team_scores[k]) / len(team_scores[k])) if team_scores[k] else 0.0
         for k in ("magma", "ocean")
     }
     high_game = {
-        k: max((s["final_score"] for s in team_scores[k]), default=0)
+        k: max(team_scores[k], key=lambda s: s["final_score"], default=None)
         for k in ("magma", "ocean")
     }
+    clutch_r5 = {}
+    for k in ("magma", "ocean"):
+        r5 = [json.loads(s["round_scores"])[4] for s in team_scores[k]]
+        clutch_r5[k] = (sum(r5) / len(r5)) if r5 else 0.0
 
-    by_date: dict[str, dict[str, list[int]]] = {}
-    for row in week_scores:
-        tk = member_team.get(row["discord_id"])
-        if tk:
-            by_date.setdefault(row["game_date"], {"magma": [], "ocean": []})[tk].append(row["final_score"])
-    sweeps = {"magma": 0, "ocean": 0}
-    for day_groups in by_date.values():
-        m_avg = sum(day_groups["magma"]) / len(day_groups["magma"]) if day_groups["magma"] else 0.0
-        o_avg = sum(day_groups["ocean"]) / len(day_groups["ocean"]) if day_groups["ocean"] else 0.0
-        if m_avg > o_avg:
-            sweeps["magma"] += 1
-        elif o_avg > m_avg:
-            sweeps["ocean"] += 1
-
-    r5_vals = {
-        k: [json.loads(s["round_scores"])[4] for s in team_scores[k]]
-        for k in ("magma", "ocean")
-    }
-    clutch_r5 = {
-        k: (sum(r5_vals[k]) / len(r5_vals[k])) if r5_vals[k] else 0.0
-        for k in ("magma", "ocean")
-    }
-
-    raw_100s = {
-        k: sum(1 for s in team_scores[k] for r in json.loads(s["round_scores"]) if r == 100)
-        for k in ("magma", "ocean")
-    }
-    rate_100s = {k: raw_100s[k] / len(members[k]) for k in ("magma", "ocean")}
-
-    raw_fumbles = {
-        k: sum(1 for s in team_scores[k] if ach.is_fumble(json.loads(s["round_scores"]))[0])
-        for k in ("magma", "ocean")
-    }
-    rate_fumbles = {k: raw_fumbles[k] / len(members[k]) for k in ("magma", "ocean")}
-
-    all_team_scores = team_scores["magma"] + team_scores["ocean"]
     bungus_info = None
     has_bungus = {"magma": False, "ocean": False}
     if all_team_scores:
@@ -215,76 +328,57 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
         lost_bud_info = {
             "score": min_round,
             "holders": [
-                {
-                    "username": s["username"],
-                    "team": member_team[s["discord_id"]],
-                    "round": r_idx,
-                    "game_date": s["game_date"],
-                }
+                {"username": s["username"], "team": member_team[s["discord_id"]], "round": r_idx, "game_date": s["game_date"]}
                 for s, r_idx in worst_rounds
             ],
         }
 
     if total_games == 0:
         zero = (0, 0, "none")
-        pts_drop2 = pts_high = pts_sweeps = pts_r5 = pts_100s = pts_bungus = pts_bud = pts_fumble = zero
+        pts_avg = pts_high = pts_r5 = pts_bungus = pts_bud = zero
     else:
-        pts_drop2 = _score_positive(drop2["magma"], drop2["ocean"], w["drop2_avg"])
-        pts_high = _score_positive(high_game["magma"], high_game["ocean"], w["high_game"])
-        pts_sweeps = _score_positive(sweeps["magma"], sweeps["ocean"], w["daily_sweeps"])
-        pts_r5 = _score_positive(clutch_r5["magma"], clutch_r5["ocean"], w["clutch_r5"])
-        pts_100s = _score_positive(rate_100s["magma"], rate_100s["ocean"], w["most_100s"])
-        pts_bungus = _score_single_offender(has_bungus["magma"], has_bungus["ocean"], w["bungus_tax"])
-        pts_bud = _score_single_offender(has_lost_bud["magma"], has_lost_bud["ocean"], w["lost_bud"])
-        pts_fumble = _score_negative_rate(rate_fumbles["magma"], rate_fumbles["ocean"], w["fumble_tax"])
+        pts_avg = _score_positive(game_avg["magma"], game_avg["ocean"], ww["team_avg"])
+        m_hi = high_game["magma"]["final_score"] if high_game["magma"] else 0
+        o_hi = high_game["ocean"]["final_score"] if high_game["ocean"] else 0
+        pts_high = _score_positive(m_hi, o_hi, ww["high_game"])
+        pts_r5 = _score_positive(clutch_r5["magma"], clutch_r5["ocean"], ww["clutch_r5"])
+        pts_bungus = _score_single_offender(has_bungus["magma"], has_bungus["ocean"], ww["weekly_bungus"])
+        pts_bud = _score_single_offender(has_lost_bud["magma"], has_lost_bud["ocean"], ww["lost_bud"])
 
-    categories = [
+    bonuses = [
         {
-            "key": "drop2_avg", "emoji": "🏆", "label": "Drop-2 Avg", "weight": w["drop2_avg"],
-            "magma_display": f"{drop2['magma']:.1f}", "ocean_display": f"{drop2['ocean']:.1f}",
-            "magma_pts": pts_drop2[0], "ocean_pts": pts_drop2[1], "outcome": pts_drop2[2],
+            "key": "team_avg", "emoji": "🏆", "label": "Best week avg", "weight": ww["team_avg"],
+            "magma_val": game_avg["magma"], "ocean_val": game_avg["ocean"],
+            "magma_pts": pts_avg[0], "ocean_pts": pts_avg[1], "outcome": pts_avg[2],
         },
         {
-            "key": "high_game", "emoji": "⚡", "label": "High Game", "weight": w["high_game"],
-            "magma_display": str(high_game["magma"]), "ocean_display": str(high_game["ocean"]),
+            "key": "high_game", "emoji": "⚡", "label": "Best game", "weight": ww["high_game"],
+            "magma_holder": high_game["magma"], "ocean_holder": high_game["ocean"],
             "magma_pts": pts_high[0], "ocean_pts": pts_high[1], "outcome": pts_high[2],
         },
         {
-            "key": "daily_sweeps", "emoji": "📅", "label": "Daily Sweeps", "weight": w["daily_sweeps"],
-            "magma_display": str(sweeps["magma"]), "ocean_display": str(sweeps["ocean"]),
-            "magma_pts": pts_sweeps[0], "ocean_pts": pts_sweeps[1], "outcome": pts_sweeps[2],
-        },
-        {
-            "key": "clutch_r5", "emoji": "🎯", "label": "Clutch R5", "weight": w["clutch_r5"],
-            "magma_display": f"{clutch_r5['magma']:.1f}", "ocean_display": f"{clutch_r5['ocean']:.1f}",
+            "key": "clutch_r5", "emoji": "🎯", "label": "Best Round 5 avg", "weight": ww["clutch_r5"],
+            "magma_val": clutch_r5["magma"], "ocean_val": clutch_r5["ocean"],
             "magma_pts": pts_r5[0], "ocean_pts": pts_r5[1], "outcome": pts_r5[2],
         },
         {
-            "key": "most_100s", "emoji": "💯", "label": "Most 100s", "weight": w["most_100s"],
-            "magma_display": f"{rate_100s['magma']:.1f}/pl ({raw_100s['magma']})",
-            "ocean_display": f"{rate_100s['ocean']:.1f}/pl ({raw_100s['ocean']})",
-            "magma_pts": pts_100s[0], "ocean_pts": pts_100s[1], "outcome": pts_100s[2],
-        },
-        {
-            "key": "bungus_tax", "emoji": "💩", "label": "Bungus Tax", "weight": w["bungus_tax"],
+            "key": "weekly_bungus", "emoji": "💩", "label": "Worst game", "weight": ww["weekly_bungus"],
             "detail": bungus_info,
             "magma_pts": pts_bungus[0], "ocean_pts": pts_bungus[1], "outcome": pts_bungus[2],
         },
         {
-            "key": "lost_bud", "emoji": "🪓", "label": "Lost Bud", "weight": w["lost_bud"],
+            "key": "lost_bud", "emoji": "🪓", "label": "Worst round", "weight": ww["lost_bud"],
             "detail": lost_bud_info,
             "magma_pts": pts_bud[0], "ocean_pts": pts_bud[1], "outcome": pts_bud[2],
         },
-        {
-            "key": "fumble_tax", "emoji": "🤦", "label": "Fumble Tax", "weight": w["fumble_tax"],
-            "magma_display": f"{rate_fumbles['magma']:.2f}/pl ({raw_fumbles['magma']})",
-            "ocean_display": f"{rate_fumbles['ocean']:.2f}/pl ({raw_fumbles['ocean']})",
-            "magma_pts": pts_fumble[0], "ocean_pts": pts_fumble[1], "outcome": pts_fumble[2],
-        },
     ]
 
-    magma_points = sum(c["magma_pts"] for c in categories)
-    ocean_points = sum(c["ocean_pts"] for c in categories)
+    bonus_points = {
+        k: sum(b[f"{k}_pts"] for b in bonuses)
+        for k in ("magma", "ocean")
+    }
+    magma_points = running_points["magma"] + bonus_points["magma"]
+    ocean_points = running_points["ocean"] + bonus_points["ocean"]
 
     winner = None
     tiebreaker_used = False
@@ -293,15 +387,18 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
             winner = "magma"
         elif ocean_points > magma_points:
             winner = "ocean"
-        elif abs(drop2["magma"] - drop2["ocean"]) >= 1e-9:
-            winner = "magma" if drop2["magma"] > drop2["ocean"] else "ocean"
+        elif abs(game_avg["magma"] - game_avg["ocean"]) >= 1e-9:
+            winner = "magma" if game_avg["magma"] > game_avg["ocean"] else "ocean"
             tiebreaker_used = True
 
     return {
         "iso_year": iso_year,
         "iso_week": iso_week,
         "members": members,
-        "categories": categories,
+        "days": days,
+        "bonuses": bonuses,
+        "running_points": running_points,
+        "bonus_points": bonus_points,
         "magma_points": magma_points,
         "ocean_points": ocean_points,
         "winner": winner,
@@ -310,31 +407,16 @@ async def compute_team_battle(iso_year: int, iso_week: int) -> Optional[dict]:
     }
 
 
-async def get_daily_team_summary(game_date: str) -> Optional[dict]:
-    """Return overall team battle points and a single day's team averages, if teams exist that week."""
+async def get_daily_team_battle(game_date: str) -> Optional[dict]:
+    """Return the full week battle and specific day breakdown for a given game_date."""
     if not is_team_battle_active():
         return None
     iso_year, iso_week, _ = date.fromisoformat(game_date).isocalendar()
     battle = await compute_team_battle(iso_year, iso_week)
     if battle is None:
         return None
-
-    team_map = {
-        m["discord_id"]: key
-        for key in ("magma", "ocean")
-        for m in battle["members"][key]
-    }
-    day_scores = await db.get_scores_for_date(game_date)
-    magma_scores = [s["final_score"] for s in day_scores if team_map.get(s["discord_id"]) == "magma"]
-    ocean_scores = [s["final_score"] for s in day_scores if team_map.get(s["discord_id"]) == "ocean"]
-    return {
-        "iso_week": iso_week,
-        "team_map": team_map,
-        "magma_points": battle["magma_points"],
-        "ocean_points": battle["ocean_points"],
-        "magma_day_avg": (sum(magma_scores) / len(magma_scores)) if magma_scores else None,
-        "ocean_day_avg": (sum(ocean_scores) / len(ocean_scores)) if ocean_scores else None,
-    }
+    day = next((d for d in battle["days"] if d["game_date"] == game_date), None)
+    return {"iso_year": iso_year, "iso_week": iso_week, "game_date": game_date, "battle": battle, "day": day}
 
 
 async def _ensure_team_roles(guild: discord.Guild) -> dict[str, discord.Role]:

@@ -107,10 +107,14 @@ HANDICAP_WINDOW_DAYS = 30                    # Rolling average window for handic
 MIN_HANDICAP_GAMES = 5                       # Minimum games played before player appears in handicap leaderboard
 
 TEAMS = { ... }                              # Team Magma (🌋, 0xE74C3C) and Team Ocean (🌊, 0x3498DB)
-TEAM_CHALLENGE_WEIGHTS = {                   # Weighted team challenge points (1000s scale)
-    "drop2_avg": 3000, "high_game": 2000, "daily_sweeps": 1500,
-    "clutch_r5": 1000, "most_100s": 1000,
-    "bungus_tax": -2000, "lost_bud": -1000, "fumble_tax": -1000,
+TEAM_DAILY_WEIGHTS = {                       # Daily play-by-play points
+    "daily_avg_win": 500, "daily_top3": [400, 200, 100],
+    "perfect_round": 100, "score_950": 200, "score_1000": 500,
+    "daily_bungus": -150, "fumble": -200,
+}
+TEAM_WEEKLY_WEIGHTS = {                      # Weekly bonus leaders (team avg excludes missed days)
+    "team_avg": 2500, "high_game": 1500, "clutch_r5": 1000,
+    "weekly_bungus": -500, "lost_bud": -300,
 }
 ```
 

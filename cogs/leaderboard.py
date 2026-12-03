@@ -51,15 +51,8 @@ class Leaderboard(commands.Cog):
 
         if view == "daily":
             scores = await db.get_scores_for_date(now.isoformat())
-            team_summary = await teams.get_daily_team_summary(now.isoformat())
-            team_map = team_summary["team_map"] if team_summary else None
-            embed = embeds.daily_leaderboard_embed(
-                now.isoformat(),
-                scores,
-                team_map=team_map,
-                team_battle_summary=team_summary,
-                day_label="Today's Scores",
-            )
+            team_map = await db.get_team_map_for_date(now.isoformat()) if teams.is_team_battle_active() else None
+            embed = embeds.daily_leaderboard_embed(now.isoformat(), scores, team_map=team_map)
 
         elif view == "weekly":
             iso_year, iso_week, _ = now.isocalendar()

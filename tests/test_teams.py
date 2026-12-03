@@ -111,7 +111,6 @@ def test_team_battle_scoring_positives_negatives_and_ties(isolated_db):
     p3 = add_player("3", "MagmaTwo")
     p4 = add_player("4", "OceanTwo")
 
-    # Seed Week 47 so snake draft puts MagmaAce+OceanTwo vs OceanAce+MagmaTwo; let's force exact roster
     asyncio.run(db.save_weekly_team_roster(2026, 48, [
         {"player_id": p1, "team_key": "magma", "draft_rank": 1, "draft_avg": 200.0},
         {"player_id": p3, "team_key": "magma", "draft_rank": 4, "draft_avg": 150.0},
@@ -119,84 +118,75 @@ def test_team_battle_scoring_positives_negatives_and_ties(isolated_db):
         {"player_id": p4, "team_key": "ocean", "draft_rank": 3, "draft_avg": 180.0},
     ]))
 
-    # Before any games: 0 vs 0
     empty_battle = asyncio.run(teams.compute_team_battle(2026, 48))
     assert empty_battle["magma_points"] == 0
     assert empty_battle["ocean_points"] == 0
     assert empty_battle["winner"] is None
 
     # Monday 2026-11-23:
-    # MagmaAce hits 980 with two 100s and R5=100; MagmaTwo fumbles (100,100,100,100,10 -> 730)
-    # Wait: weighted sum of [100, 100, 100, 100, 10] = 100+100+200+300+30 = 730 (fumble!)
+    # MagmaAce: 980 (3x100, 950+, #1) | MagmaTwo: 730 (4x100, fumble, #3, worst round 10)
+    # OceanAce: 940 (#2)              | OceanTwo: 700 (worst game of day & week)
     add_score(p1, "2026-11-23", [100, 90, 95, 100, 100], 980)
     add_score(p3, "2026-11-23", [100, 100, 100, 100, 10], 730)
-    # OceanAce hits 940 (no 100s, R5=95); OceanTwo hits 700 (bungus!, R5=50, not fumble since others 75)
     add_score(p2, "2026-11-23", [95, 95, 92, 94, 95], 940)
     add_score(p4, "2026-11-23", [80, 80, 75, 80, 50], 700)
 
     battle = asyncio.run(teams.compute_team_battle(2026, 48))
-    cats = {c["key"]: c for c in battle["categories"]}
+    assert battle["running_points"]["magma"] == 1700   # 500 avg + 500 top3 (#1,#3) + 700 100s + 200 950+ - 200 fumble
+    assert battle["running_points"]["ocean"] == 50     # 200 top3 (#2) - 150 daily bungus
+    bonuses = {b["key"]: b for b in battle["bonuses"]}
+    assert bonuses["team_avg"]["magma_pts"] == 2500
+    assert bonuses["high_game"]["magma_pts"] == 1500
+    assert bonuses["clutch_r5"]["ocean_pts"] == 1000
+    assert bonuses["weekly_bungus"]["ocean_pts"] == -500
+    assert bonuses["lost_bud"]["magma_pts"] == -300
 
-    # Magma day avg = (980+730)/2 = 855; Ocean day avg = (940+700)/2 = 820 -> Magma Drop2(+3000), HighGame(+2000), Sweeps(+1500)
-    # Clutch R5: Magma (100+10)/2=55 vs Ocean (95+50)/2=72.5 -> Ocean (+1000)
-    # Most 100s: Magma has 6/2=3.0/pl vs Ocean 0 -> Magma (+1000)
-    # Bungus Tax: OceanTwo has 700 -> Ocean (-2000)
-    # Lost Bud: MagmaTwo has R5=10 -> Magma (-1000)
-    # Fumble Tax: MagmaTwo fumbled (0.5/pl vs 0) -> Magma (-1000)
-    assert cats["drop2_avg"]["magma_pts"] == 3000
-    assert cats["high_game"]["magma_pts"] == 2000
-    assert cats["daily_sweeps"]["magma_pts"] == 1500
-    assert cats["clutch_r5"]["ocean_pts"] == 1000
-    assert cats["most_100s"]["magma_pts"] == 1000
-    assert cats["bungus_tax"]["ocean_pts"] == -2000
-    assert cats["lost_bud"]["magma_pts"] == -1000
-    assert cats["fumble_tax"]["magma_pts"] == -1000
-
-    assert battle["magma_points"] == 3000 + 2000 + 1500 + 1000 - 1000 - 1000  # 5500
-    assert battle["ocean_points"] == 1000 - 2000  # -1000
+    assert battle["magma_points"] == 5400
+    assert battle["ocean_points"] == 550
     assert battle["winner"] == "magma"
 
     embed = embeds.team_battle_embed(2026, 48, battle, is_final=True)
-    assert "Team Magma wins!" in embed.description
-    assert "📋 Challenge Scorecard" in [f.name for f in embed.fields]
+    assert "Team Magma wins 5,400 to 550" in embed.description
+    field_names = [f.name for f in embed.fields]
+    assert "📅 Monday (Nov 23)" in field_names
+    assert "🏆 Weekly Bonuses (Final)" in field_names
+    assert "👥 Rosters" in field_names
 
 
-def test_negative_tie_and_overall_tiebreaker(isolated_db):
+def test_inactive_teammate_and_tie_splitting(isolated_db):
     p1 = add_player("1", "M1")
     p2 = add_player("2", "O1")
+    p3 = add_player("3", "M_Inactive")
     asyncio.run(db.save_weekly_team_roster(2026, 48, [
         {"player_id": p1, "team_key": "magma", "draft_rank": 1, "draft_avg": 180.0},
+        {"player_id": p3, "team_key": "magma", "draft_rank": 3, "draft_avg": 170.0},
         {"player_id": p2, "team_key": "ocean", "draft_rank": 2, "draft_avg": 180.0},
     ]))
+    # M1 and O1 tie at 730 on the same day -> Top-3 #1 split (400+200)/2=300 each, daily bungus split -75 each
     add_score(p1, "2026-11-23", [100, 100, 100, 100, 10], 730)
-    add_score(p2, "2026-11-24", [100, 100, 100, 100, 10], 730)
+    add_score(p2, "2026-11-23", [100, 100, 100, 100, 10], 730)
 
     battle = asyncio.run(teams.compute_team_battle(2026, 48))
-    cats = {c["key"]: c for c in battle["categories"]}
-    assert cats["bungus_tax"]["magma_pts"] == -1000
-    assert cats["bungus_tax"]["ocean_pts"] == -1000
-    assert cats["lost_bud"]["magma_pts"] == -500
-    assert cats["lost_bud"]["ocean_pts"] == -500
-    assert cats["fumble_tax"]["magma_pts"] == -500
-    assert cats["fumble_tax"]["ocean_pts"] == -500
+    bonuses = {b["key"]: b for b in battle["bonuses"]}
+    # M_Inactive played 0 games, so Magma's team avg is still 730.0 (not 365.0!) -> ties Ocean at 730.0
+    assert bonuses["team_avg"]["magma_val"] == 730.0
+    assert bonuses["team_avg"]["magma_pts"] == 1250
+    assert bonuses["team_avg"]["ocean_pts"] == 1250
+    assert bonuses["weekly_bungus"]["magma_pts"] == -250
+    assert bonuses["weekly_bungus"]["ocean_pts"] == -250
+    assert bonuses["lost_bud"]["magma_pts"] == -150
+    assert bonuses["lost_bud"]["ocean_pts"] == -150
 
-    # Separate week to test exact points tie broken by Drop-2 Avg
-    asyncio.run(db.save_weekly_team_roster(2026, 49, [
-        {"player_id": p1, "team_key": "magma", "draft_rank": 1, "draft_avg": 180.0},
-        {"player_id": p2, "team_key": "ocean", "draft_rank": 2, "draft_avg": 180.0},
-    ]))
-    add_score(p1, "2026-11-30", [93, 93, 93, 93, 98], 945)
-    add_score(p1, "2026-12-01", [70, 70, 70, 70, 70], 700)
-    add_score(p1, "2026-12-02", [70, 70, 70, 70, 70], 700)
+    day_m = battle["days"][0]["teams"]["magma"]
+    day_o = battle["days"][0]["teams"]["ocean"]
+    assert day_m["total"] == day_o["total"] == 250 + 300 + 400 - 200 - 75  # 675
 
-    add_score(p2, "2026-11-30", [90, 90, 90, 90, 82], 876)
-    add_score(p2, "2026-12-01", [90, 90, 90, 90, 82], 876)
-    add_score(p2, "2026-12-02", [70, 70, 70, 70, 70], 700)
-
-    tie_battle = asyncio.run(teams.compute_team_battle(2026, 49))
-    assert tie_battle["magma_points"] == tie_battle["ocean_points"] == 2750
-    assert tie_battle["winner"] == "ocean"
-    assert tie_battle["tiebreaker_used"] is True
+    # Next day, M1 scores 900 while M_Inactive still hasn't played -> Magma avg becomes (730+900)/2 = 815.0
+    add_score(p1, "2026-11-24", [90, 90, 90, 90, 90], 900)
+    battle2 = asyncio.run(teams.compute_team_battle(2026, 48))
+    bonuses2 = {b["key"]: b for b in battle2["bonuses"]}
+    assert bonuses2["team_avg"]["magma_val"] == 815.0
+    assert bonuses2["team_avg"]["magma_pts"] == 2500
 
 
 def test_launch_gate_and_first_draft_rules_once(isolated_db, monkeypatch):
@@ -297,18 +287,22 @@ def test_scheduler_end_to_end_draft_daily_and_results(isolated_db, monkeypatch):
     add_score(p1, "2026-11-30", [100, 90, 95, 95, 95], 965)
     add_score(p2, "2026-11-30", [90, 90, 90, 90, 90], 900)
 
-    # Tuesday Dec 1 Daily Recap should include badges + Team Battle field with Current Overall & Yesterday's Scores
+    # Tuesday Dec 1 Daily Recap posts MapTap Daily (with badges) + dedicated Week 49 Team Battle play-by-play embed (+ Nov Monthly Recap)
     ch2 = FakeChannel()
     monkeypatch.setattr(teams, "mt_now", lambda: config.TIMEZONE.localize(datetime(2026, 12, 1, 7, 0)))
     monkeypatch.setattr(scheduler_mod, "mt_today", lambda: date(2026, 12, 1))
     asyncio.run(make_scheduler(ch2)._post_pending_summaries())
-    daily_embed = ch2.embeds[0]
+    daily_embed = next(e for e in ch2.embeds if "MapTap Daily" in e.title)
+    team_daily_embed = next(e for e in ch2.embeds if e.title == "⚔️ Week 49 Team Battle")
     field_map = {f.name: f.value for f in daily_embed.fields}
     assert "🌋 Connor" in field_map["Leaderboard"]
     assert "🌊 Zach" in field_map["Leaderboard"]
-    assert "⚔️ Week 49 Team Battle" in field_map
-    assert "Current Overall:" in field_map["⚔️ Week 49 Team Battle"]
-    assert "Yesterday's Scores:" in field_map["⚔️ Week 49 Team Battle"]
+
+    assert "Score:" in team_daily_embed.description
+    team_fields = {f.name: f.value for f in team_daily_embed.fields}
+    assert "1 of 1 played" in team_fields["🌋 Team Magma — Monday"]
+    assert "Beat Ocean's daily average" in team_fields["🌋 Team Magma — Monday"]
+    assert "🏆 Weekly Bonuses (Current Leaders)" in team_fields
 
     # Next Monday Dec 7 (Week 50): posts W49 Team Battle Results, awards team_champion, drafts W50
     ch3 = FakeChannel()
