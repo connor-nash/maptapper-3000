@@ -1,15 +1,27 @@
-FROM python:3.12-slim
+FROM node:24-slim AS builder
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY package.json package-lock.json ./
+RUN npm ci
 
-COPY . .
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
 
-# Volume for persistent SQLite database
+FROM node:24-slim
+
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NODE_NO_WARNINGS=1
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+COPY --from=builder /app/dist ./dist
+COPY wanted_template.png* ./
+
 VOLUME ["/app/data"]
 
-ENV PYTHONUNBUFFERED=1
-
-CMD ["python", "bot.py"]
+CMD ["node", "dist/bot.js"]
