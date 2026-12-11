@@ -21,8 +21,21 @@ describe("parseMaptapShare", () => {
     expect(parsed).toEqual({
       gameDate: "2026-07-20",
       roundScores: [88, 96, 97, 97, 7],
+      roundEmojis: ["🎉", "🔥", "🔥", "😱", "😱"],
       finalScore: 690,
     });
+  });
+
+  it("captures flag-prefixed rounds and empty emoji rounds", () => {
+    setToday("2026-07-20");
+    const flags = parseMaptapShare(
+      "<https://maptap.gg> July 20\n🇬🇧83 🇫🇷91 🇯🇵100 🇺🇸77 🇧🇷64\nFinal score: 797",
+    );
+    expect(flags?.roundScores).toEqual([83, 91, 100, 77, 64]);
+    expect(flags?.roundEmojis).toEqual(["🇬🇧", "🇫🇷", "🇯🇵", "🇺🇸", "🇧🇷"]);
+
+    const plain = parseMaptapShare(share("July 20", "100 100 100 100 100", 1000));
+    expect(plain?.roundEmojis).toEqual(["", "", "", "", ""]);
   });
 
   it("keeps Dec 31 game pasted on Jan 1 in old year", () => {

@@ -24,9 +24,20 @@ export interface ScoreRow {
   player_id: number;
   game_date: string;
   round_scores: string;
+  round_emojis: string | null;
   final_score: number;
   is_legacy: number;
   posted_at: string;
+}
+
+export interface WeeklyTeamResultRow {
+  iso_year: number;
+  iso_week: number;
+  winner_team: TeamKey | null;
+  magma_points: number;
+  ocean_points: number;
+  tiebreaker_used: number;
+  created_at: string;
 }
 
 export interface ScoreWithPlayerRow extends ScoreRow {
@@ -228,6 +239,33 @@ export function initDb(): void {
   } catch {
     // Column already exists
   }
+
+  try {
+    db.exec("ALTER TABLE scores ADD COLUMN round_emojis TEXT");
+  } catch {
+    // Column already exists
+  }
+}
+
+export function parseRoundEmojis(raw: string | null | undefined): (string | null)[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const cleaned = parsed.slice(0, 5).map((e) => {
+      const s = typeof e === "string" ? e.trim() : "";
+      return s.length > 0 ? s : null;
+    });
+    return cleaned.some((e) => e !== null) ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+function serializeRoundEmojis(roundEmojis?: (string | null)[] | null): string | null {
+  if (!roundEmojis) return null;
+  const cleaned = roundEmojis.slice(0, 5).map((e) => (e ?? "").trim());
+  return cleaned.some((e) => e.length > 0) ? JSON.stringify(cleaned) : null;
 }
 
 // --- Player ---
@@ -251,6 +289,13 @@ export function getPlayerByDiscordId(discordId: string): PlayerRow | null {
   return row ?? null;
 }
 
+export function getPlayerById(id: number): PlayerRow | null {
+  const row = getDb()
+    .prepare("SELECT * FROM players WHERE id = ?")
+    .get(id) as PlayerRow | undefined;
+  return row ?? null;
+}
+
 export function getAllPlayers(): PlayerRow[] {
   return getDb()
     .prepare("SELECT * FROM players ORDER BY username")
@@ -265,12 +310,36 @@ export function insertScore(
   roundScores: number[],
   finalScore: number,
   isLegacy = false,
+  roundEmojis?: (string | null)[] | null,
 ): boolean {
+  const serializedEmojis = serializeRoundEmojis(roundEmojis);
   const res = getDb()
     .prepare(
-      "INSERT OR IGNORE INTO scores (player_id, game_date, round_scores, final_score, is_legacy) VALUES (?, ?, ?, ?, ?)",
+      "INSERT OR IGNORE INTO scores (player_id, game_date, round_scores, round_emojis, final_score, is_legacy) VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .run(playerId, gameDate, JSON.stringify(roundScores), finalScore, isLegacy ? 1 : 0);
+    .run(
+      playerId,
+      gameDate,
+      JSON.stringify(roundScores),
+      serializedEmojis,
+      finalScore,
+      isLegacy ? 1 : 0,
+    );
+  return Number(res.changes) > 0;
+}
+
+export function updateScoreEmojisIfMissing(
+  playerId: number,
+  gameDate: string,
+  roundEmojis: (string | null)[],
+): boolean {
+  const serializedEmojis = serializeRoundEmojis(roundEmojis);
+  if (!serializedEmojis) return false;
+  const res = getDb()
+    .prepare(
+      "UPDATE scores SET round_emojis = ? WHERE player_id = ? AND game_date = ? AND (round_emojis IS NULL OR round_emojis = '')",
+    )
+    .run(serializedEmojis, playerId, gameDate);
   return Number(res.changes) > 0;
 }
 
@@ -520,6 +589,7 @@ export interface HighlightScoreInput {
   username: string;
   discord_id?: string | null;
   round_scores: string;
+  round_emojis?: string | null;
   final_score: number;
   game_date?: string;
 }
@@ -956,6 +1026,56 @@ export function saveWeeklyTeamResult(
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .run(isoYear, isoWeek, winnerTeam, magmaPoints, oceanPoints, tiebreakerUsed ? 1 : 0);
+}
+
+export function getWeeklyTeamResult(
+  isoYear: number,
+  isoWeek: number,
+): WeeklyTeamResultRow | null {
+  const row = getDb()
+    .prepare("SELECT * FROM weekly_team_results WHERE iso_year = ? AND iso_week = ?")
+    .get(isoYear, isoWeek) as WeeklyTeamResultRow | undefined;
+  return row ?? null;
+}
+
+export function getDistinctGameDates(): string[] {
+  const rows = getDb()
+    .prepare("SELECT DISTINCT game_date FROM scores WHERE is_legacy = 0 ORDER BY game_date DESC")
+    .all() as { game_date: string }[];
+  return rows.map((r) => r.game_date);
+}
+
+export function getDistinctMonths(): { year: number; month: number; period: string }[] {
+  const rows = getDb()
+    .prepare(
+      "SELECT DISTINCT substr(game_date, 1, 7) as period FROM scores WHERE is_legacy = 0 ORDER BY period DESC",
+    )
+    .all() as { period: string }[];
+  return rows
+    .filter((r) => /^\d{4}-\d{2}$/.test(r.period))
+    .map((r) => {
+      const [y, m] = r.period.split("-").map(Number);
+      return { year: y, month: m, period: r.period };
+    });
+}
+
+export function getDistinctWeeks(): { iso_year: number; iso_week: number; period: string }[] {
+  const scoreDates = getDistinctGameDates();
+  const teamWeeks = getDb()
+    .prepare("SELECT DISTINCT iso_year, iso_week FROM weekly_teams")
+    .all() as { iso_year: number; iso_week: number }[];
+
+  const seen = new Map<string, { iso_year: number; iso_week: number; period: string }>();
+  for (const d of scoreDates) {
+    const { isoYear, isoWeek } = getIsoWeek(d);
+    const period = `${isoYear}-W${pad2(isoWeek)}`;
+    if (!seen.has(period)) seen.set(period, { iso_year: isoYear, iso_week: isoWeek, period });
+  }
+  for (const tw of teamWeeks) {
+    const period = `${tw.iso_year}-W${pad2(tw.iso_week)}`;
+    if (!seen.has(period)) seen.set(period, { iso_year: tw.iso_year, iso_week: tw.iso_week, period });
+  }
+  return [...seen.values()].sort((a, b) => b.period.localeCompare(a.period));
 }
 
 export function getPlayerTeamRecord(playerId: number): [number, number, number] {

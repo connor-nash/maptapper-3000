@@ -52,18 +52,21 @@ cp env.example .env
 # DISCORD_TOKEN=your_test_token_here
 ```
 
-## Step 5: Run the Bot
+## Step 5: Run the Bot (or Standalone UI Preview)
 
 ```bash
+# Build frontend + bot, then start Discord bot + embedded web server
+npm run build
 npm run dev
 ```
 
 You should see:
 ```
+Companion web server listening on port 3000 (http://localhost:3000)
 MapTapper 3000 online as MapTapper Dev#XXXX (...)
 Synced slash commands.
 ```
-*(You only need `npm run dev` running while actively testing in your test server; press `Ctrl + C` when finished.)*
+*(You only need `npm run dev` running while actively testing in your test server; press `Ctrl + C` when finished. To preview and test the Companion Web App without a Discord bot token, run `npm run preview:ui` instead.)*
 
 ## Step 6: Configure the Score Channel in Discord
 

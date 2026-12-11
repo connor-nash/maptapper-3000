@@ -13,12 +13,15 @@ import {
   MAPTAP_URL,
   MIN_HANDICAP_GAMES,
   mtToday,
+  pad2,
+  pad4,
 } from "../config.js";
 import * as db from "../database.js";
 import * as embeds from "../embeds.js";
 import { looksLikeMaptap, parseMaptapShare } from "../parser.js";
 import { buildPlayerStats } from "../streak.js";
 import * as teams from "../teams.js";
+import { buildWebUrl } from "../web/links.js";
 
 export function buildSlashCommands(
   teamActive: boolean,
@@ -165,43 +168,67 @@ async function handleLeaderboard(interaction: ChatInputCommandInteraction): Prom
   const now = mtToday();
 
   let embed;
+  let button: embeds.LinkButtonSpec;
   if (view === "daily") {
     const scores = db.getScoresForDate(now);
     const teamMap = teams.isTeamBattleActive() ? db.getTeamMapForDate(now) : null;
-    embed = embeds.dailyLeaderboardEmbed(now, scores, teamMap);
+    embed = embeds.dailyLeaderboardTeaserEmbed(now, scores, teamMap);
+    button = {
+      label:
+        scores.length > 0
+          ? `View All ${scores.length} Players & Rounds`
+          : "Open Live Daily Board",
+      emoji: "🗺️",
+      url: buildWebUrl(`/daily/${now}`),
+    };
   } else if (view === "weekly") {
     const { isoYear, isoWeek } = getIsoWeek(now);
     const weeklyData = db.computeWeeklyScores(isoYear, isoWeek);
-    const bungus = db.getWeeklyBungus(isoYear, isoWeek);
-    const weekScores = db.getScoresForWeek(isoYear, isoWeek);
     const teamMap = teams.isTeamBattleActive() ? db.getTeamMapForWeek(isoYear, isoWeek) : null;
-    embed = embeds.weeklyLeaderboardEmbed(
-      isoYear,
-      isoWeek,
-      weeklyData,
-      bungus,
-      weekScores,
-      teamMap,
-    );
+    embed = embeds.weeklyLeaderboardTeaserEmbed(isoYear, isoWeek, weeklyData, teamMap);
+    button = {
+      label: `Open Week ${isoWeek} Board`,
+      emoji: "📅",
+      url: buildWebUrl(`/weekly/${isoYear}-W${pad2(isoWeek)}`),
+    };
   } else if (view === "teams") {
     const { isoYear, isoWeek } = getIsoWeek(now);
     const battle = teams.computeTeamBattle(isoYear, isoWeek, false);
-    embed = embeds.teamBattleEmbed(isoYear, isoWeek, battle, false);
+    embed = embeds.teamBattleTeaserEmbed(isoYear, isoWeek, battle, false);
+    button = {
+      label: `Open Week ${isoWeek} Team Battle`,
+      emoji: "⚔️",
+      url: buildWebUrl(`/teams/${isoYear}-W${pad2(isoWeek)}`),
+    };
   } else if (view === "monthly") {
     const [yearStr, monthStr] = now.split("-");
     const year = Number(yearStr);
     const month = Number(monthStr);
     const monthlyData = db.computeMonthlyScores(year, month);
-    const monthScores = db.getScoresForMonth(year, month);
-    embed = embeds.monthlyLeaderboardEmbed(year, month, monthlyData, monthScores);
+    embed = embeds.monthlyLeaderboardTeaserEmbed(year, month, monthlyData);
+    button = {
+      label: `Open ${embeds.MONTHS_FULL[month]} Board`,
+      emoji: "🗓️",
+      url: buildWebUrl(`/monthly/${pad4(year)}-${pad2(month)}`),
+    };
   } else if (view === "handicap") {
-    embed = embeds.handicapLeaderboardEmbed(buildHandicapEntries(now));
+    embed = embeds.handicapLeaderboardTeaserEmbed(buildHandicapEntries(now));
+    button = {
+      label: "Open Full Handicap Board",
+      emoji: "♿",
+      url: buildWebUrl(`/handicap/${now}`),
+    };
   } else {
     const rows = db.getAllTimeLeaderboard();
-    embed = embeds.allTimeLeaderboardEmbed(rows);
+    embed = embeds.allTimeLeaderboardTeaserEmbed(rows);
+    button = {
+      label: "Open All-Time Leaderboard",
+      emoji: "🌍",
+      url: buildWebUrl("/alltime"),
+    };
   }
 
-  await interaction.editReply({ embeds: [embed] });
+  await interaction.editReply({ embeds: [embed], components: [embeds.buildLinkRow([button])] });
 }
 
 async function handleAdmin(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -284,6 +311,7 @@ async function handleAdmin(interaction: ChatInputCommandInteraction): Promise<vo
 
     const textChannel = channel as TextChannel;
     let recovered = 0;
+    let backfilled = 0;
     let skipped = 0;
     let fetched = 0;
     let beforeId: string | undefined;
@@ -308,10 +336,16 @@ async function handleAdmin(interaction: ChatInputCommandInteraction): Promise<vo
           parsed.gameDate,
           parsed.roundScores,
           parsed.finalScore,
+          false,
+          parsed.roundEmojis,
         );
         if (inserted) {
           recovered += 1;
           await msg.react("✅").catch(() => undefined);
+        } else if (
+          db.updateScoreEmojisIfMissing(playerId, parsed.gameDate, parsed.roundEmojis)
+        ) {
+          backfilled += 1;
         } else {
           skipped += 1;
         }
@@ -326,8 +360,9 @@ async function handleAdmin(interaction: ChatInputCommandInteraction): Promise<vo
       );
     }
 
+    const emojiNote = backfilled > 0 ? `, **${backfilled}** emoji sets backfilled` : "";
     await interaction.editReply(
-      `Recovery complete for \`${targetDate}\`: **${recovered}** scores added, **${skipped}** already on record.`,
+      `Recovery complete for \`${targetDate}\`: **${recovered}** scores added${emojiNote}, **${skipped}** already on record.`,
     );
   }
 }
@@ -343,7 +378,14 @@ export async function handleInteraction(interaction: ChatInputCommandInteraction
 
   if (name === "teamrules") {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    await interaction.editReply({ embeds: [embeds.teamRulesEmbed()] });
+    const row = embeds.buildLinkRow([
+      {
+        label: "Open Team Battle & Rules",
+        emoji: "⚔️",
+        url: buildWebUrl("/teams", { tab: "rules" }),
+      },
+    ]);
+    await interaction.editReply({ embeds: [embeds.teamRulesEmbed()], components: [row] });
     return;
   }
 
@@ -361,8 +403,21 @@ export async function handleInteraction(interaction: ChatInputCommandInteraction
         ? String(interaction.member.displayName)
         : interaction.user.displayName;
     const stats = buildPlayerStats(player.id, today);
-    const embed = embeds.playerStatsEmbed(displayName, stats, teams.isTeamBattleActive());
-    await interaction.editReply({ embeds: [embed] });
+    const badgeCount = db.getPlayerAchievements(player.id).length;
+    const embed = embeds.playerStatsTeaserEmbed(
+      displayName,
+      stats,
+      badgeCount,
+      teams.isTeamBattleActive(),
+    );
+    const row = embeds.buildLinkRow([
+      {
+        label: "Open Full Player Profile",
+        emoji: "👤",
+        url: buildWebUrl(`/player/${encodeURIComponent(player.discord_id)}`),
+      },
+    ]);
+    await interaction.editReply({ embeds: [embed], components: [row] });
     return;
   }
 
@@ -377,8 +432,21 @@ export async function handleInteraction(interaction: ChatInputCommandInteraction
       return;
     }
     const stats = buildPlayerStats(player.id, today);
-    const embed = embeds.playerStatsEmbed(displayName, stats, teams.isTeamBattleActive());
-    await interaction.editReply({ embeds: [embed] });
+    const badgeCount = db.getPlayerAchievements(player.id).length;
+    const embed = embeds.playerStatsTeaserEmbed(
+      displayName,
+      stats,
+      badgeCount,
+      teams.isTeamBattleActive(),
+    );
+    const row = embeds.buildLinkRow([
+      {
+        label: "Open Full Player Profile",
+        emoji: "👤",
+        url: buildWebUrl(`/player/${encodeURIComponent(player.discord_id)}`),
+      },
+    ]);
+    await interaction.editReply({ embeds: [embed], components: [row] });
     return;
   }
 
@@ -394,7 +462,17 @@ export async function handleInteraction(interaction: ChatInputCommandInteraction
         ? String(interaction.member.displayName)
         : interaction.user.displayName;
     const achRows = db.getPlayerAchievements(player.id);
-    await interaction.editReply({ embeds: [embeds.achievementsEmbed(displayName, achRows)] });
+    const row = embeds.buildLinkRow([
+      {
+        label: "Open Full Player Profile",
+        emoji: "🏆",
+        url: buildWebUrl(`/player/${encodeURIComponent(player.discord_id)}`),
+      },
+    ]);
+    await interaction.editReply({
+      embeds: [embeds.achievementsTeaserEmbed(displayName, achRows)],
+      components: [row],
+    });
     return;
   }
 

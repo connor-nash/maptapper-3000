@@ -24,10 +24,10 @@
 
 ## Companion Scoreboard & Survey Web App
 
-- [ ] **Embedded HTTP server & JSON API** — add an HTTP server in the Node.js process serving the companion web app and JSON endpoints directly from the shared SQLite DB (`DB_PATH`), and configure HTTP service routing in `fly.toml`.
+- [x] **Embedded HTTP server & JSON API** — added `src/web/server.ts` and `src/web/links.ts` inside the Node.js process serving `dist/web/` and passcode-protected `/api/*` endpoints directly from SQLite (`DB_PATH`), with always-on `[http_service]` routing on port 8080 in `fly.toml`.
 
-- [ ] **Mobile-first interactive Scoreboard & Recap Web App** — build animated phone-first web views for Daily, Weekly, Monthly, All-Time, Handicap, personal Stats, Monday Team Draft, and Team Battles (Topographic Explorer Map theme for individual views; Medieval Magma-vs-Ocean clash theme with full 10v10 per-player daily point attribution for Team Battles; standard MapTap terminology).
+- [x] **Mobile-first interactive Scoreboard & Recap Web App** — built phone-first React 19 + Vite + Tailwind + Motion views (`web/`) for Daily, Weekly, Monthly, All-Time (+ Shame Board), Handicap, Player Directory & Profiles, Monday Team Draft, and Team Battles (Nautical Explorer Sea Chart theme for individual/player views; Medieval Magma-vs-Ocean clash theme with dynamic roster per-player daily point attribution for Team Battles; authentic MapTap terminology; exact pasted `round_emojis`; self-hosted assets ready for future Verified Discord Activity cutover).
 
 - [ ] **In-app multi-question Feedback & Suggestions Survey** — add SQLite tables and an interactive multi-question survey flow inside the companion web app.
 
-- [ ] **Truncated Discord recap teasers + Web App links** — condense scheduled 7 AM Discord posts (`src/handlers/scheduler.ts` / `src/embeds.ts`) and `/leaderboard` replies (`src/commands/index.ts`) into compact teaser summaries with direct links/buttons to the full Score Recap Web App.
+- [x] **Truncated Discord recap teasers + Web App links** — condensed 7 AM scheduled summaries (`src/handlers/scheduler.ts` / `src/embeds.ts`) and `/leaderboard`, `/mystats`, `/stats`, `/achievements` replies (`src/commands/index.ts`) into compact teaser embeds with `ButtonStyle.Link` passcode deep-links into the web app.

@@ -102,9 +102,12 @@ export async function handleMessage(message: MessageLike): Promise<void> {
     parsed.gameDate,
     parsed.roundScores,
     parsed.finalScore,
+    false,
+    parsed.roundEmojis,
   );
 
   if (!inserted) {
+    db.updateScoreEmojisIfMissing(playerId, parsed.gameDate, parsed.roundEmojis);
     await message.react("✅");
     return;
   }

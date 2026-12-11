@@ -11,11 +11,12 @@
 ### UI & Product Direction (Companion Web App)
 
 - **Pivot from static PNG scoreboards to a live Companion Web App:** Static rendered `.png` cards in Discord felt limiting on mobile and lacked real interactivity or animation. Instead, Discord scheduled recaps and `/leaderboard` will post **truncated teaser summaries** with a direct link/button driving players into a **live Companion Scoreboard & Survey Web App** (hosted alongside the bot on the same Fly.io machine and SQLite database), where rich animations, interactive views, and multi-question surveys have no Discord embed or image limits.
-- **Mobile-first design:** ~99% of players view recaps on their phones (~14–17 daily players, ~20 active players / 10v10 teams). Every web view must be designed mobile-first for phone viewports.
+- **Mobile-first design:** ~99% of players view recaps on their phones. Every web view must be designed mobile-first for phone viewports and support dynamic weekly team sizes (`N vs M`, never hardcoded `10v10`).
 - **Standard MapTap terminology only:** Keep authentic labels (`MapTap Daily`, `Week N Team Battle`, `Team Magma`, `Team Ocean`, `Weekly Bonuses (Current Standings)`) — no corny renamed labels (`Expedition`, `Realm War`, `Clan`, `Warriors`, `Spoils`).
 - **Approved visual themes to carry into the Web App:**
-  - *Individual / Daily / Weekly boards:* **Topographic Explorer Map** theme (elevation contour lines, cartographic scale borders, brass/emerald palette, compass accents, MapTap round emojis `🎯`/`🔥`/`🎉`/`😱`, podium spotlight).
-  - *Team Battles:* **Medieval Elemental Magma vs. Ocean** clash theme (volcanic lava/embers vs. crashing ocean swells, crossed-swords `VS` shield), including **per-player daily point attribution across the full 10v10 rosters** (who earned/lost which points, who played for 0 bonus pts toward team avg, and who did not play).
+  - *Individual / Daily / Weekly boards & Player views:* **Nautical Explorer Sea Chart** theme (Candlelit Dark Vellum canvas, radiating rhumb lines, swinging 16-point mariner's compass rose, antique brass cartouches & map scale bars, wax-seal rank medallions, bobbing tall ships, Kraken tentacles on Whiffs/Bungus/Shame Board, exact pasted MapTap round emojis, podium spotlight).
+  - *Team Battles:* **Medieval Elemental Magma vs. Ocean** clash theme (volcanic lava/embers vs. crashing ocean swells, crossed-swords `VS` shield), including **per-player daily point attribution across the full dynamic rosters** (who earned/lost which points, who played for 0 bonus pts toward team avg, and who did not play).
+- **Verified Discord Activity readiness:** All fonts and assets in `web/` are self-hosted inside `dist/web/` with zero external CDNs so future transition into a Verified Discord Activity (`*.discordsays.com`) requires no UI rework.
 
 **When you are wrong or miss something:** Present the fix. No excuses, no spin, no framing a failure as partial success.
 
@@ -36,7 +37,7 @@
 
 **Project-specific:**
 - Never use `new Date()` directly for calendar dates in business logic — always use `mtNow()` / `mtToday()` from `src/config.ts`. The Fly.io server runs UTC; `mtToday()` returns the current date in `America/Denver`.
-- `round_scores` is always a JSON string in SQLite. Parse with `JSON.parse()` on every read; serialize with `JSON.stringify()` on every write. Never store or pass it as an array directly across the DB boundary.
+- `round_scores` and `round_emojis` are always JSON strings (or `null` for `round_emojis`) in SQLite. Parse with `JSON.parse()` on every read (`parseRoundEmojis()` for `round_emojis`); serialize with `JSON.stringify()` on every write. Never store or pass arrays directly across the DB boundary.
 - Slash command handlers must call `await interaction.deferReply()` before DB/Discord work, then `await interaction.editReply()`.
 - Achievement period keys: immediate = `YYYY-MM-DD` (game date); weekly = `{year}-W{week:02d}`; monthly = `{year:04d}-{month:02d}`.
 
@@ -57,14 +58,18 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 | `src/database.ts` | All SQLite reads/writes via built-in `node:sqlite`. Schema init, migrations, every query. |
 | `src/parser.ts` | Parses raw MapTap share text into a `ParsedScore` object. |
 | `src/achievements.ts` | All achievement detection logic (immediate, daily, weekly, monthly). |
-| `src/teams.ts` | Weekly snake draft, mid-week latecomers, hybrid play-by-play challenges, launch gate, and Discord team role sync. |
-| `src/embeds.ts` | All Discord embed builders. No business logic — formatting only. |
+| `src/teams.ts` | Weekly snake draft, mid-week latecomers, hybrid play-by-play + per-player attribution, launch gate, and Discord team role sync. |
+| `src/embeds.ts` | All Discord embed and teaser/link-button builders. No business logic — formatting only. |
 | `src/streak.ts` | Streak calculation and `/mystats` / `/stats` aggregation. |
 | `src/commands/index.ts` | Slash command definitions (`/leaderboard`, `/teamrules`, `/mystats`, `/stats`, `/achievements`, `/admin`) and dispatcher. |
 | `src/handlers/listener.ts` | `MessageCreate` and `GuildMemberUpdate` handlers (score parsing, Bungus lock, latecomers, immediate achievements, shakeups, MaxG prank). |
-| `src/handlers/scheduler.ts` | 60-second tick loop that posts daily/weekly/monthly/team summaries at 7 AM MT, plus startup catch-up. |
-| `Dockerfile` | Multi-stage Node 24-slim image building `dist/` and mounting `/app/data` as the persistent SQLite volume. |
-| `fly.toml` | Fly.io app config: region, volume mount, `DB_PATH` env var. |
+| `src/handlers/scheduler.ts` | 60-second tick loop that posts daily/weekly/monthly/team summary teasers at 7 AM MT, plus startup catch-up. |
+| `src/web/links.ts` | Secret passcode management (`WEB_ACCESS_KEY` / `bot_config.web_access_key`) and deep-link URL builder. |
+| `src/web/server.ts` | Embedded `node:http` server serving `dist/web/` and authenticated `/api/*` endpoints from SQLite. |
+| `src/web/preview.ts` | Standalone zero-Discord-token preview server (`npm run preview:ui`) seeding `preview.db` for UI testing/critique. |
+| `web/` & `vite.config.ts` | Mobile-first React 19 + Vite + Tailwind + Motion Companion Web App compiled into `dist/web/`. |
+| `Dockerfile` | Multi-stage Node 24-slim image building `dist/` + `dist/web/` and mounting `/app/data` as the persistent SQLite volume. |
+| `fly.toml` | Fly.io app config: region, volume mount, `DB_PATH`, `PORT=8080`, always-on `[http_service]` routing. |
 | `.github/workflows/deploy.yml` | GitHub Actions: auto-deploys to Fly.io on every push to `main`. |
 | `env.example` | Template for local `.env` file. Only `DISCORD_TOKEN` is required. |
 | `SETUP.md` | Human-readable first-time setup guide. |
@@ -75,12 +80,12 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 
 - **Platform:** Fly.io (free tier, `dfw` region), single shared-CPU machine with 1 GB RAM (`maptapper-3000`, machine `7841613cd99ee8`).
 - **Branch / cutover status:**
-  - `ts-migration` holds the completed, tested Phase 1 TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`, 45 Vitest unit tests, all 5 `TODO.md` bug fixes).
-  - `main` and live Fly.io (`7841613cd99ee8`) **still run the legacy Python bot untouched** until `ts-migration` (plus the upcoming Companion Web App) is merged and deployed.
+  - `ts-migration` holds the TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`, 51 Vitest tests) and the mobile-first Companion Scoreboard Web App + truncated Discord teasers.
+  - `main` and live Fly.io (`7841613cd99ee8`) **still run the legacy Python bot untouched** until `ts-migration` is reviewed, merged, and deployed.
 - **Database:** SQLite at `/app/data/maptap.db` on a persistent Fly volume named `data`. Never in-memory, never the container filesystem.
 - **CI/CD:** GitHub Actions deploys on every push to `main` via `flyctl deploy --remote-only`. The `FLY_API_TOKEN` secret must be set in the GitHub repo.
-- **Secrets:** Only `DISCORD_TOKEN` — set via `fly secrets set DISCORD_TOKEN=...`, never committed.
-- **Local dev & safe testing:** Copy `env.example` → `.env` using a separate private test Discord application (**`MapTapper Dev`**) in a private test server (`maptap.db` in project root, covered by `.gitignore`). **Never** run locally with the live production `DISCORD_TOKEN` while Fly.io is running. `npm run dev` only needs to run while actively testing live Discord interactions.
+- **Secrets:** Only `DISCORD_TOKEN` — set via `fly secrets set DISCORD_TOKEN=...`, never committed. Web passcode links auto-generate `bot_config.web_access_key` unless overridden by `WEB_ACCESS_KEY`.
+- **Local dev & safe testing:** Copy `env.example` → `.env` using a separate private test Discord application (**`MapTapper Dev`**) in a private test server (`maptap.db` in project root, covered by `.gitignore`). **Never** run locally with the live production `DISCORD_TOKEN` while Fly.io is running. Run `npm run preview:ui` to inspect the Companion Web App standalone against seeded `preview.db` without needing a Discord token.
 
 ---
 
@@ -126,6 +131,9 @@ export const TEAM_WEEKLY_WEIGHTS = {
 ```
 DISCORD_TOKEN   # Discord bot token — required, loaded from .env locally, Fly secret in production
 DB_PATH         # SQLite file path — defaults to "maptap.db"; overridden to "/app/data/maptap.db" via fly.toml
+PORT            # HTTP server port — defaults to "3000" locally; set to "8080" in fly.toml
+WEB_BASE_URL    # Public URL base for Discord deep-link buttons — defaults to https://<FLY_APP_NAME>.fly.dev or http://lvh.me:<PORT>
+WEB_ACCESS_KEY  # Optional fixed passcode for web links; auto-generated and persisted in bot_config if omitted
 ```
 
 ---
@@ -147,6 +155,7 @@ DB_PATH         # SQLite file path — defaults to "maptap.db"; overridden to "/
 export interface ParsedScore {
   gameDate: string;      // "YYYY-MM-DD" — always authoritative from the paste text
   roundScores: number[]; // [r1, r2, r3, r4, r5], each 0–100
+  roundEmojis: string[]; // 5 verbatim pasted emoji/flag tokens ("" if absent)
   finalScore: number;    // weighted sum; max 1000
 }
 ```
@@ -156,13 +165,14 @@ export interface ParsedScore {
 {
   id: number,
   player_id: number,
-  game_date: string,      // "YYYY-MM-DD"
-  round_scores: string,   // JSON — always call JSON.parse() before use
+  game_date: string,         // "YYYY-MM-DD"
+  round_scores: string,      // JSON — always call JSON.parse() before use
+  round_emojis: string|null, // JSON — parse via parseRoundEmojis() before use
   final_score: number,
-  is_legacy: number,      // 1 = seeded best-score only, excluded from daily/weekly/monthly
+  is_legacy: number,         // 1 = seeded best-score only, excluded from daily/weekly/monthly
   posted_at: string,
-  discord_id: string,     // joined from players table
-  username: string,       // joined from players table
+  discord_id: string,        // joined from players table
+  username: string,          // joined from players table
 }
 ```
 
@@ -172,6 +182,7 @@ export interface ParsedScore {
 "last_top3"               # JSON: [{"username": str, "best_score": int}, ...] — last announced all-time top 3
 "current_bungus_id"       # Discord ID (string) of the current Bungus Jones nickname holder
 "maxg_cheat_alert_fired"  # "1" once MaxG's one-time >930 cheat callout has triggered
+"web_access_key"          # Auto-generated passcode appended to Discord link buttons (?k=...)
 ```
 
 ---

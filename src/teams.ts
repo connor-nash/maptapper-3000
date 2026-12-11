@@ -15,12 +15,33 @@ import * as db from "./database.js";
 
 export type DayEvent = [points: number, description: string, shortLabel: string];
 
+export interface PlayerPointChip {
+  points: number;
+  label: string;
+}
+
+export interface DayPlayerAttribution {
+  player_id: number;
+  discord_id: string;
+  username: string;
+  draft_rank: number | null;
+  joined_midweek: boolean;
+  played: boolean;
+  final_score: number | null;
+  rounds: number[] | null;
+  round_emojis: (string | null)[] | null;
+  chips: PlayerPointChip[];
+  net_points: number;
+}
+
 export interface DayTeamBreakdown {
   played: number;
   roster_size: number;
   avg: number | null;
+  team_avg_bonus: number;
   total: number;
   events: DayEvent[];
+  players: DayPlayerAttribution[];
 }
 
 export interface DayBreakdown {
@@ -153,13 +174,19 @@ function scoreSingleOffender(
   return [0, 0, "none"];
 }
 
+interface Top3Result {
+  teamSummary: Record<TeamKey, [number, [number, number][]]>;
+  playerAwards: Map<string, { rank: number; points: number; tied: boolean }>;
+}
+
 function dailyTop3Awards(
   dayScores: db.ScoreWithPlayerRow[],
   memberTeam: Record<string, TeamKey>,
   prizes: number[],
-): Record<TeamKey, [number, [number, number][]]> {
+): Top3Result {
   const ranked = [...dayScores].sort((a, b) => b.final_score - a.final_score);
   const awards: Record<TeamKey, [number, number, number][]> = { magma: [], ocean: [] };
+  const playerAwards = new Map<string, { rank: number; points: number; tied: boolean }>();
 
   let idx = 0;
   while (idx < ranked.length && idx < prizes.length) {
@@ -175,23 +202,29 @@ function dailyTop3Awards(
     const pool = prizes.slice(idx, idx + tieGroup.length).reduce((s, p) => s + p, 0);
     const eachPts = Math.floor(pool / tieGroup.length);
     if (eachPts > 0) {
+      const rank = idx + 1;
+      const tied = tieGroup.length > 1;
       for (const row of tieGroup) {
         const tk = memberTeam[row.discord_id];
-        awards[tk].push([idx + 1, score, eachPts]);
+        awards[tk].push([rank, score, eachPts]);
+        playerAwards.set(row.discord_id, { rank, points: eachPts, tied });
       }
     }
     idx += tieGroup.length;
   }
 
   return {
-    magma: [
-      awards.magma.reduce((s, x) => s + x[2], 0),
-      awards.magma.map((x) => [x[0], x[1]]),
-    ],
-    ocean: [
-      awards.ocean.reduce((s, x) => s + x[2], 0),
-      awards.ocean.map((x) => [x[0], x[1]]),
-    ],
+    teamSummary: {
+      magma: [
+        awards.magma.reduce((s, x) => s + x[2], 0),
+        awards.magma.map((x) => [x[0], x[1]]),
+      ],
+      ocean: [
+        awards.ocean.reduce((s, x) => s + x[2], 0),
+        awards.ocean.map((x) => [x[0], x[1]]),
+      ],
+    },
+    playerAwards,
   };
 }
 
@@ -234,26 +267,49 @@ function computeDayBreakdown(
   };
 
   const events: Record<TeamKey, DayEvent[]> = { magma: [], ocean: [] };
+  const teamAvgBonus: Record<TeamKey, number> = { magma: 0, ocean: 0 };
 
   const mAvg = avgs.magma ?? 0.0;
   const oAvg = avgs.ocean ?? 0.0;
   if (mAvg > oAvg) {
+    teamAvgBonus.magma = dw.dailyAvgWin;
     events.magma.push([dw.dailyAvgWin, "Beat Ocean's daily average", "beat team avg"]);
   } else if (oAvg > mAvg) {
+    teamAvgBonus.ocean = dw.dailyAvgWin;
     events.ocean.push([dw.dailyAvgWin, "Beat Magma's daily average", "beat team avg"]);
   } else if (byTeam.magma.length > 0 && byTeam.ocean.length > 0) {
     const half = Math.trunc(dw.dailyAvgWin / 2);
+    teamAvgBonus.magma = half;
+    teamAvgBonus.ocean = half;
     events.magma.push([half, "Tied daily average", "tied team avg"]);
     events.ocean.push([half, "Tied daily average", "tied team avg"]);
   }
 
-  const top3 = dailyTop3Awards(dayScores, memberTeam, dw.dailyTop3);
+  const { teamSummary: top3, playerAwards: top3ByPlayer } = dailyTop3Awards(
+    dayScores,
+    memberTeam,
+    dw.dailyTop3,
+  );
   for (const k of ["magma", "ocean"] as const) {
     const [pts, places] = top3[k];
     if (pts > 0) {
       const label = formatTop3Label(places);
       events[k].push([pts, label, label.toLowerCase()]);
     }
+  }
+
+  const playerChips = new Map<string, PlayerPointChip[]>();
+  const addChip = (discordId: string, chip: PlayerPointChip) => {
+    const list = playerChips.get(discordId);
+    if (list) list.push(chip);
+    else playerChips.set(discordId, [chip]);
+  };
+
+  for (const [discordId, award] of top3ByPlayer.entries()) {
+    addChip(discordId, {
+      points: award.points,
+      label: award.tied ? `T-#${award.rank}` : `#${award.rank}`,
+    });
   }
 
   for (const k of ["magma", "ocean"] as const) {
@@ -264,10 +320,27 @@ function computeDayBreakdown(
 
     for (const s of byTeam[k]) {
       const rounds = JSON.parse(s.round_scores) as number[];
-      count100 += rounds.filter((r) => r === 100).length;
-      if (s.final_score === 1000) count1000 += 1;
-      else if (s.final_score >= 950) count950 += 1;
-      if (ach.isFumble(rounds)[0]) fumbleNames.push(s.username);
+      const player100s = rounds.filter((r) => r === 100).length;
+      count100 += player100s;
+      if (player100s > 0) {
+        addChip(s.discord_id, {
+          points: player100s * dw.perfectRound,
+          label: player100s === 1 ? "100 Rd" : `100 Rd ×${player100s}`,
+        });
+      }
+
+      if (s.final_score === 1000) {
+        count1000 += 1;
+        addChip(s.discord_id, { points: dw.score1000, label: "Perfect 1000" });
+      } else if (s.final_score >= 950) {
+        count950 += 1;
+        addChip(s.discord_id, { points: dw.score950, label: "950+" });
+      }
+
+      if (ach.isFumble(rounds)[0]) {
+        fumbleNames.push(s.username);
+        addChip(s.discord_id, { points: dw.fumble, label: "Fumble" });
+      }
     }
 
     if (count100 > 0) {
@@ -314,14 +387,77 @@ function computeDayBreakdown(
       ["ocean", bO],
     ] as const) {
       if (pts < 0) {
-        const names = worst
-          .filter((s) => memberTeam[s.discord_id] === k)
-          .map((s) => s.username)
-          .join(", ");
+        const teamOffenders = worst.filter((s) => memberTeam[s.discord_id] === k);
+        const names = teamOffenders.map((s) => s.username).join(", ");
         events[k].push([pts, `Worst score of the day (${names} ${minScore})`, `worst game (${minScore})`]);
+
+        // Split integer points across offenders on this team so team_avg_bonus + sum(net_points) === team.total.
+        const count = teamOffenders.length;
+        const base = Math.trunc(pts / count);
+        let rem = pts - base * count;
+        const tiedWorst = worst.length > 1;
+        for (const offender of teamOffenders) {
+          const step = rem !== 0 ? (rem < 0 ? -1 : 1) : 0;
+          rem -= step;
+          addChip(offender.discord_id, {
+            points: base + step,
+            label: tiedWorst ? "Worst score (tie)" : "Worst score",
+          });
+        }
       }
     }
   }
+
+  const buildPlayers = (k: TeamKey): DayPlayerAttribution[] => {
+    const scoreByDiscordId = new Map<string, db.ScoreWithPlayerRow>();
+    for (const s of byTeam[k]) scoreByDiscordId.set(s.discord_id, s);
+
+    const list: DayPlayerAttribution[] = members[k].map((m) => {
+      const s = scoreByDiscordId.get(m.discord_id);
+      if (!s) {
+        return {
+          player_id: m.player_id,
+          discord_id: m.discord_id,
+          username: m.username,
+          draft_rank: m.draft_rank,
+          joined_midweek: m.joined_midweek === 1,
+          played: false,
+          final_score: null,
+          rounds: null,
+          round_emojis: null,
+          chips: [],
+          net_points: 0,
+        };
+      }
+      const chips = playerChips.get(m.discord_id) ?? [];
+      return {
+        player_id: m.player_id,
+        discord_id: m.discord_id,
+        username: m.username,
+        draft_rank: m.draft_rank,
+        joined_midweek: m.joined_midweek === 1,
+        played: true,
+        final_score: s.final_score,
+        rounds: JSON.parse(s.round_scores) as number[],
+        round_emojis: db.parseRoundEmojis(s.round_emojis),
+        chips,
+        net_points: chips.reduce((sum, c) => sum + c.points, 0),
+      };
+    });
+
+    list.sort((a, b) => {
+      if (a.played !== b.played) return a.played ? -1 : 1;
+      if (a.played && b.played && b.final_score !== a.final_score) {
+        return (b.final_score ?? 0) - (a.final_score ?? 0);
+      }
+      const ra = a.draft_rank ?? Number.MAX_SAFE_INTEGER;
+      const rb = b.draft_rank ?? Number.MAX_SAFE_INTEGER;
+      if (!a.played && !b.played && ra !== rb) return ra - rb;
+      return a.username.toLowerCase().localeCompare(b.username.toLowerCase());
+    });
+
+    return list;
+  };
 
   return {
     game_date: gameDate,
@@ -330,15 +466,19 @@ function computeDayBreakdown(
         played: byTeam.magma.length,
         roster_size: members.magma.length,
         avg: avgs.magma,
+        team_avg_bonus: teamAvgBonus.magma,
         total: events.magma.reduce((s, e) => s + e[0], 0),
         events: events.magma,
+        players: buildPlayers("magma"),
       },
       ocean: {
         played: byTeam.ocean.length,
         roster_size: members.ocean.length,
         avg: avgs.ocean,
+        team_avg_bonus: teamAvgBonus.ocean,
         total: events.ocean.reduce((s, e) => s + e[0], 0),
         events: events.ocean,
+        players: buildPlayers("ocean"),
       },
     },
   };

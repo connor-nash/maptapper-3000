@@ -27,11 +27,12 @@ const MONTHS: Record<string, number> = {
 };
 
 const PATTERN =
-  /www\.maptap\.gg\s+(\w+)\s+(\d{1,2})\s*[\r\n]+(\d{1,3})\S*\s+(\d{1,3})\S*\s+(\d{1,3})\S*\s+(\d{1,3})\S*\s+(\d{1,3})\S*\s*[\r\n]+Final score:\s*(\d+)/i;
+  /(?:<?https?:\/\/)?(?:www\.)?\bmaptap\.gg>?\s+(\w+)\s+(\d{1,2})\s*[\r\n]+\s*([^\d\s\r\n]*)(\d{1,3})(\S*)\s+([^\d\s\r\n]*)(\d{1,3})(\S*)\s+([^\d\s\r\n]*)(\d{1,3})(\S*)\s+([^\d\s\r\n]*)(\d{1,3})(\S*)\s+([^\d\s\r\n]*)(\d{1,3})(\S*)\s*[\r\n]+\s*Final score:\s*(\d+)/i;
 
 export interface ParsedScore {
   gameDate: string;
   roundScores: number[];
+  roundEmojis: string[];
   finalScore: number;
 }
 
@@ -64,8 +65,15 @@ export function parseMaptapShare(text: string): ParsedScore | null {
   if (!month) return null;
 
   const day = Number(m[2]);
-  const roundScores = [m[3], m[4], m[5], m[6], m[7]].map(Number);
-  const finalScore = Number(m[8]);
+  const roundScores = [m[4], m[7], m[10], m[13], m[16]].map(Number);
+  const roundEmojis = [
+    `${m[3]}${m[5]}`,
+    `${m[6]}${m[8]}`,
+    `${m[9]}${m[11]}`,
+    `${m[12]}${m[14]}`,
+    `${m[15]}${m[17]}`,
+  ].map((e) => e.trim());
+  const finalScore = Number(m[18]);
 
   if (!roundScores.every((r) => r >= 0 && r <= 100)) return null;
 
@@ -75,7 +83,7 @@ export function parseMaptapShare(text: string): ParsedScore | null {
   const gameDate = closestDate(month, day, mtToday());
   if (gameDate === null) return null;
 
-  return { gameDate, roundScores, finalScore };
+  return { gameDate, roundScores, roundEmojis, finalScore };
 }
 
 export function looksLikeMaptap(text: string): boolean {

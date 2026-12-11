@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { EmbedBuilder } from "discord.js";
+import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder } from "discord.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSlashCommands } from "../src/commands/index.js";
 import { makeMtDateTime, setClockForTests } from "../src/config.js";
@@ -12,9 +12,14 @@ import * as teams from "../src/teams.js";
 
 class FakeChannel {
   embeds: EmbedBuilder[] = [];
+  components: ActionRowBuilder<ButtonBuilder>[] = [];
   guild = null;
-  async send(payload: { embeds: EmbedBuilder[] }): Promise<void> {
+  async send(payload: {
+    embeds: EmbedBuilder[];
+    components?: ActionRowBuilder<ButtonBuilder>[];
+  }): Promise<void> {
     this.embeds.push(...payload.embeds);
+    if (payload.components) this.components.push(...payload.components);
   }
 }
 
@@ -293,26 +298,26 @@ describe("Weekly Team Battles", () => {
     setClockForTests(() => makeMtDateTime("2026-12-01", 7, 0));
     await new Scheduler(new FakeClient(ch2)).postPendingSummaries();
 
-    const dailyEmbed = ch2.embeds.find((e) => (e.toJSON().title ?? "").includes("MapTap Daily"))!;
-    const teamDailyEmbed = ch2.embeds.find(
-      (e) => e.toJSON().title === "⚔️ Week 49 Team Battle",
-    )!;
+    // 2026-12-01 posts the combined Daily+Teams teaser plus November's Monthly Recap.
+    expect(ch2.embeds).toHaveLength(2);
+    const dailyTeaser = ch2.embeds
+      .find((e) => (e.toJSON().title ?? "").includes("MapTap Daily"))!
+      .toJSON();
+    expect(dailyTeaser.description).toContain("🌋 Connor");
+    expect(dailyTeaser.description).toContain("🌊 Zach");
 
-    const dailyFields = Object.fromEntries(
-      (dailyEmbed.toJSON().fields ?? []).map((f) => [f.name, f.value]),
+    const teaserFields = Object.fromEntries(
+      (dailyTeaser.fields ?? []).map((f) => [f.name, f.value]),
     );
-    expect(dailyFields.Leaderboard).toContain("🌋 Connor");
-    expect(dailyFields.Leaderboard).toContain("🌊 Zach");
+    expect(teaserFields["⚔️ Week 49 Team Battle"]).toContain("Team Magma");
+    expect(teaserFields["⚔️ Week 49 Team Battle"]).toContain("Magma took Monday");
 
-    expect(teamDailyEmbed.toJSON().description).toContain("Score:");
-    const teamFields = Object.fromEntries(
-      (teamDailyEmbed.toJSON().fields ?? []).map((f) => [f.name, f.value]),
-    );
-    expect(teamFields["🌋 Team Magma — Monday"]).toContain("1 of 1 played");
-    expect(teamFields["🌋 Team Magma — Monday"]).toContain("Beat Ocean's daily average");
-    expect(teamFields["🏆 Weekly Bonuses (Current Standings)"]).toContain(
-      "only added to the score once the week ends",
-    );
+    expect(ch2.components.length).toBeGreaterThanOrEqual(1);
+    const buttonUrls = ch2.components[0]
+      .toJSON()
+      .components.map((c) => ("url" in c ? c.url : ""));
+    expect(buttonUrls.some((u) => u.includes("/daily/2026-11-30"))).toBe(true);
+    expect(buttonUrls.some((u) => u.includes("/teams/2026-W49"))).toBe(true);
 
     const ch3 = new FakeChannel();
     setClockForTests(() => makeMtDateTime("2026-12-07", 7, 0));
@@ -352,5 +357,58 @@ describe("Weekly Team Battles", () => {
 
     const achEmbed = embeds.achievementsEmbed("Connor", db.getPlayerAchievements(p1));
     expect(achEmbed.toJSON().description).toContain("Team Champion");
+  });
+
+  it("attributes per-player daily points across uneven dynamic rosters and ties", () => {
+    const m1 = addPlayer("m1", "MagmaStar");
+    const m2 = addPlayer("m2", "MagmaHelper");
+    const m3 = addPlayer("m3", "MagmaAbsent");
+    const o1 = addPlayer("o1", "OceanAce");
+    const o2 = addPlayer("o2", "OceanSolid");
+    const o3 = addPlayer("o3", "OceanTiedLow1");
+    const o4 = addPlayer("o4", "OceanTiedLow2");
+
+    db.saveWeeklyTeamRoster(2026, 49, [
+      { player_id: m1, team_key: "magma", draft_rank: 1, draft_avg: 950 },
+      { player_id: m2, team_key: "magma", draft_rank: 4, draft_avg: 890 },
+      { player_id: m3, team_key: "magma", draft_rank: 5, draft_avg: 850 },
+      { player_id: o1, team_key: "ocean", draft_rank: 2, draft_avg: 920 },
+      { player_id: o2, team_key: "ocean", draft_rank: 3, draft_avg: 900 },
+      { player_id: o3, team_key: "ocean", draft_rank: 6, draft_avg: 780 },
+      { player_id: o4, team_key: "ocean", draft_rank: 7, draft_avg: 760 },
+    ]);
+
+    expect(db.insertScore(m1, "2026-12-01", [100, 95, 95, 95, 95], 955, false, ["🎯", "🔥", "🔥", "🔥", "🔥"])).toBe(true);
+    expect(db.insertScore(o1, "2026-12-01", [92, 92, 92, 92, 92], 920, false, ["🔥", "🔥", "🔥", "🔥", "🔥"])).toBe(true);
+    expect(db.insertScore(o2, "2026-12-01", [90, 90, 90, 90, 90], 900, false, ["🔥", "🔥", "🔥", "🔥", "🔥"])).toBe(true);
+    // 4th overall, 0 perfect 100s, not worst -> 0 individual pts (helped team avg)
+    expect(db.insertScore(m2, "2026-12-01", [88, 88, 88, 88, 88], 880, false, ["🎉", "🎉", "🎉", "🎉", "🎉"])).toBe(true);
+    // Ocean players tie for worst score of the day (both 700 -> -150 split -75 / -75)
+    expect(db.insertScore(o3, "2026-12-01", [70, 70, 70, 70, 70], 700, false, null)).toBe(true);
+    expect(db.insertScore(o4, "2026-12-01", [70, 70, 70, 70, 70], 700, false, null)).toBe(true);
+
+    const battle = teams.computeTeamBattle(2026, 49, false)!;
+    const day = battle.days[0];
+    expect(day.teams.magma.roster_size).toBe(3);
+    expect(day.teams.ocean.roster_size).toBe(4);
+
+    for (const k of ["magma", "ocean"] as const) {
+      const teamDay = day.teams[k];
+      const playerNetSum = teamDay.players.reduce((sum, p) => sum + p.net_points, 0);
+      expect(teamDay.team_avg_bonus + playerNetSum).toBe(teamDay.total);
+    }
+
+    const star = day.teams.magma.players.find((p) => p.discord_id === "m1")!;
+    expect(star.round_emojis).toEqual(["🎯", "🔥", "🔥", "🔥", "🔥"]);
+    expect(star.net_points).toBe(700); // +400 (#1) + 200 (950+) + 100 (100 Rd)
+
+    const helper = day.teams.magma.players.find((p) => p.discord_id === "m2")!;
+    expect(helper.played).toBe(true);
+    expect(helper.chips).toEqual([]);
+    expect(helper.net_points).toBe(0);
+
+    const absent = day.teams.magma.players.find((p) => p.discord_id === "m3")!;
+    expect(absent.played).toBe(false);
+    expect(absent.final_score).toBeNull();
   });
 });

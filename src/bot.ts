@@ -5,6 +5,8 @@ import * as db from "./database.js";
 import { handleMemberUpdate, handleMessage } from "./handlers/listener.js";
 import { Scheduler } from "./handlers/scheduler.js";
 import * as teams from "./teams.js";
+import { getWebAccessKey, getWebBaseUrl } from "./web/links.js";
+import { startWebServer } from "./web/server.js";
 
 function seedLegacyScores(): void {
   if (db.hasLegacyScores()) return;
@@ -27,6 +29,11 @@ async function main(): Promise<void> {
 
   db.initDb();
   seedLegacyScores();
+  getWebAccessKey();
+
+  const port = Number(process.env.PORT ?? 3000);
+  await startWebServer(port);
+  console.log(`Companion web server listening on port ${port} (${getWebBaseUrl()})`);
 
   const client = new Client({
     intents: [

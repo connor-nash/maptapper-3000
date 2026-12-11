@@ -1,4 +1,10 @@
-import { EmbedBuilder, escapeMarkdown } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  EmbedBuilder,
+  escapeMarkdown,
+} from "discord.js";
 import * as ach from "./achievements.js";
 import {
   daysInMonth,
@@ -27,7 +33,7 @@ const WEEKDAYS_FULL = [
   "Saturday",
 ];
 const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS_FULL = [
+export const MONTHS_FULL = [
   "",
   "January",
   "February",
@@ -1002,6 +1008,489 @@ function maxgForensicReason(roundScores: number[], finalScore: number): string {
   }
 
   return reasons[finalScore % reasons.length];
+}
+
+export interface LinkButtonSpec {
+  label: string;
+  emoji?: string;
+  url: string;
+}
+
+export function buildLinkRow(buttons: LinkButtonSpec[]): ActionRowBuilder<ButtonBuilder> {
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  for (const b of buttons.slice(0, 5)) {
+    const text = b.emoji ? `${b.emoji} ${b.label}` : b.label;
+    row.addComponents(
+      new ButtonBuilder()
+        .setStyle(ButtonStyle.Link)
+        .setLabel(text.slice(0, 80))
+        .setURL(b.url),
+    );
+  }
+  return row;
+}
+
+export function dailyMorningTeaserEmbed(
+  gameDate: string,
+  scores: db.HighlightScoreInput[],
+  teamMap?: Record<string, TeamKey> | null,
+  dailyAchievements: ach.PeriodAchievement[] = [],
+  dailyBattle?: {
+    iso_year: number;
+    iso_week: number;
+    battle: teams.TeamBattle;
+    day: teams.DayBreakdown | null;
+  } | null,
+): EmbedBuilder {
+  const embed = new EmbedBuilder()
+    .setTitle(`📍 MapTap Daily — ${fmtFullDayMonthDay(gameDate)}`)
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  if (scores.length === 0) {
+    embed.setDescription(
+      `No scores posted for this day.\nPlay today's game at [maptap.gg](${MAPTAP_URL})`,
+    );
+  } else {
+    const groupAvg = scores.reduce((sum, r) => sum + r.final_score, 0) / scores.length;
+    const top3Lines = scores.slice(0, 3).map((row, i) => {
+      const name = taggedName(row.username, db.rowDiscordId(row), teamMap);
+      return `${MEDAL[i + 1]} ${name} — **${row.final_score}**`;
+    });
+    const remaining = scores.length - 3;
+    const footerLine =
+      remaining > 0
+        ? `*+ ${remaining} more ${remaining === 1 ? "player" : "players"} · Group avg ${groupAvg.toFixed(0)}*`
+        : `*${scores.length} ${scores.length === 1 ? "player" : "players"} · Group avg ${groupAvg.toFixed(0)}*`;
+    embed.setDescription([...top3Lines, footerLine].join("\n"));
+  }
+
+  for (const [name, value] of dailyAchievementsField(dailyAchievements)) {
+    embed.addFields({ name, value, inline: false });
+  }
+
+  if (dailyBattle) {
+    const b = dailyBattle.battle;
+    const d = dailyBattle.day;
+    let statusLine: string;
+    if (b.total_games === 0) {
+      statusLine = "No games posted yet this week.";
+    } else if (b.winner) {
+      const wInfo = TEAMS[b.winner];
+      const hi = Math.max(b.magma_points, b.ocean_points).toLocaleString("en-US");
+      const lo = Math.min(b.magma_points, b.ocean_points).toLocaleString("en-US");
+      statusLine = `${wInfo.emoji} **${wInfo.name}** leads **${hi}** to **${lo}**`;
+    } else {
+      statusLine = `🤝 Tied at **${b.magma_points.toLocaleString("en-US")}**`;
+    }
+
+    const lines = [statusLine];
+    if (d) {
+      const dayName = fmtFullDay(gameDate);
+      const mDay = d.teams.magma.total;
+      const oDay = d.teams.ocean.total;
+      if (mDay > oDay) {
+        lines.push(`*(Magma took ${dayName} ${fmtPts(mDay)} to ${fmtPts(oDay)})*`);
+      } else if (oDay > mDay) {
+        lines.push(`*(Ocean took ${dayName} ${fmtPts(oDay)} to ${fmtPts(mDay)})*`);
+      } else {
+        lines.push(`*(Split ${dayName} at ${fmtPts(mDay)} each)*`);
+      }
+    }
+
+    embed.addFields({
+      name: `⚔️ Week ${b.iso_week} Team Battle`,
+      value: lines.join("\n"),
+      inline: false,
+    });
+  }
+
+  return embed;
+}
+
+export function weeklyTeaserEmbed(
+  isoYear: number,
+  isoWeek: number,
+  weeklyData: db.WeeklyScoreEntry[],
+  bungus?: { discord_id: string; username: string; worst_score: number; game_date: string } | null,
+  weeklyAchievements: ach.PeriodAchievement[] = [],
+  teamMap?: Record<string, TeamKey> | null,
+): EmbedBuilder {
+  const [startStr, endStr] = isoWeekDateRange(isoYear, isoWeek);
+  const embed = new EmbedBuilder()
+    .setTitle(
+      `📅 Weekly Recap — ${fmtMonthDay(startStr)} – ${fmtMonthDay(endStr)} (Week ${isoWeek})`,
+    )
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  const active = weeklyData
+    .filter((d) => d.weekly_score > 0)
+    .sort((a, b) => b.weekly_avg - a.weekly_avg);
+
+  if (active.length === 0) {
+    embed.setDescription("No scores posted this week.");
+  } else {
+    const top3Lines = active.slice(0, 3).map(
+      (d, i) =>
+        `${MEDAL[i + 1]} ${taggedName(d.username, d.discord_id, teamMap)} — **${d.weekly_avg.toFixed(1)} avg** · ${d.best_score} best (${d.games_played}/7)`,
+    );
+    const remaining = active.length - 3;
+    if (remaining > 0) {
+      top3Lines.push(`*+ ${remaining} more ${remaining === 1 ? "player" : "players"} on the full recap*`);
+    }
+    embed.setDescription(top3Lines.join("\n"));
+  }
+
+  if (bungus) {
+    const bungusName = taggedName(bungus.username, bungus.discord_id, teamMap);
+    embed.addFields({
+      name: "💩 Bungus Jones",
+      value: `**${bungusName}** — **${bungus.worst_score}** (${fmtShortDayMonthDay(bungus.game_date)})`,
+      inline: false,
+    });
+  }
+
+  for (const [name, value] of weeklyAchievementsFields(weeklyAchievements, teamMap)) {
+    embed.addFields({ name, value, inline: false });
+  }
+
+  return embed;
+}
+
+export function teamBattleTeaserEmbed(
+  isoYear: number,
+  isoWeek: number,
+  battle: teams.TeamBattle | null,
+  isFinal = true,
+): EmbedBuilder {
+  const [startStr, endStr] = isoWeekDateRange(isoYear, isoWeek);
+  const span = `${fmtMonthDay(startStr)} – ${fmtMonthDay(endStr)}`;
+
+  if (!battle) {
+    return new EmbedBuilder()
+      .setTitle(`⚔️ Week ${isoWeek} Team Battle (${span})`)
+      .setDescription(
+        "No teams have been drafted for this week yet. Teams are snake-drafted every Monday at 7 AM MT.",
+      )
+      .setColor(EMBED_COLOR)
+      .setURL(MAPTAP_URL);
+  }
+
+  const mPts = battle.magma_points;
+  const oPts = battle.ocean_points;
+  const winner = battle.winner;
+  const mCount = battle.members.magma.length;
+  const oCount = battle.members.ocean.length;
+
+  let headline: string;
+  let color: number;
+  if (battle.total_games === 0) {
+    headline = "No games posted yet this week — first scores are on the clock!";
+    color = EMBED_COLOR;
+  } else if (winner) {
+    const wInfo = TEAMS[winner];
+    const verb = isFinal ? "wins" : "leads";
+    const hi = Math.max(mPts, oPts).toLocaleString("en-US");
+    const lo = Math.min(mPts, oPts).toLocaleString("en-US");
+    const tb = battle.tiebreaker_used ? " *(week avg tiebreaker)*" : "";
+    headline = `🏆 ${wInfo.emoji} **${wInfo.name} ${verb} ${hi} to ${lo}**${tb}`;
+    color = wInfo.color;
+  } else {
+    headline = `🤝 **Tied at ${mPts.toLocaleString("en-US")}!**`;
+    color = EMBED_COLOR;
+  }
+
+  const rosterLine = `🌋 ${mCount} players vs 🌊 ${oCount} players · ${battle.total_games} games played`;
+  const lines = [headline, rosterLine];
+
+  if (isFinal && battle.total_games > 0) {
+    lines.push(
+      `Daily Pts: 🌋 ${battle.running_points.magma.toLocaleString("en-US")} · 🌊 ${battle.running_points.ocean.toLocaleString("en-US")}`,
+      `Weekly Bonuses: 🌋 ${fmtPts(battle.bonus_points.magma)} · 🌊 ${fmtPts(battle.bonus_points.ocean)}`,
+    );
+  }
+
+  const title = isFinal
+    ? `⚔️ Week ${isoWeek} Team Battle Results (${span})`
+    : `⚔️ Week ${isoWeek} Team Battle (Live)`;
+  return new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(lines.join("\n"))
+    .setColor(color)
+    .setURL(MAPTAP_URL);
+}
+
+export function teamDraftTeaserEmbed(
+  isoYear: number,
+  isoWeek: number,
+  prevWeek: number,
+  roster: db.WeeklyTeamRow[],
+): EmbedBuilder {
+  const [startStr, endStr] = isoWeekDateRange(isoYear, isoWeek);
+  const embed = new EmbedBuilder()
+    .setTitle(`🧢 Week ${isoWeek} Team Draft — ${fmtMonthDay(startStr)} – ${fmtMonthDay(endStr)}`)
+    .setDescription(
+      `Snake-drafted from Week ${prevWeek} Drop-2 averages. Tap below to view full draft order & rosters.`,
+    )
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  for (const key of ["magma", "ocean"] as const) {
+    const info = TEAMS[key];
+    const members = roster.filter((r) => r.team_key === key);
+    const avg =
+      members.length > 0 ? members.reduce((s, r) => s + r.draft_avg, 0) / members.length : 0;
+    const topPicks = members
+      .slice(0, 3)
+      .map((r) =>
+        r.draft_rank !== null
+          ? `#${r.draft_rank} ${escapeMarkdown(r.username)} (${r.draft_avg.toFixed(1)})`
+          : escapeMarkdown(r.username),
+      )
+      .join(" · ");
+    const extra = members.length > 3 ? ` · *+${members.length - 3} more*` : "";
+    embed.addFields({
+      name: `${info.emoji} ${info.name} (${members.length} players · Avg ${avg.toFixed(1)})`,
+      value: `${topPicks || "—"}${extra}`,
+      inline: false,
+    });
+  }
+
+  return embed;
+}
+
+export function monthlyTeaserEmbed(
+  year: number,
+  month: number,
+  monthlyData: db.MonthlyScoreEntry[],
+  monthlyAchievements: ach.PeriodAchievement[] = [],
+): EmbedBuilder {
+  const numDays = daysInMonth(year, month);
+  const embed = new EmbedBuilder()
+    .setTitle(`🗓️ Monthly Recap — ${MONTHS_FULL[month]} ${year}`)
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  const byAvg = [...monthlyData].sort((a, b) => b.monthly_avg - a.monthly_avg);
+  if (byAvg.length === 0) {
+    embed.setDescription("No scores posted this month.");
+  } else {
+    const lines = byAvg.slice(0, 3).map(
+      (d, i) =>
+        `${MEDAL[i + 1]} ${escapeMarkdown(d.username)} — **${d.monthly_avg.toFixed(1)} avg** · ${d.best_score} best (${d.games_played}/${numDays})`,
+    );
+    const remaining = byAvg.length - 3;
+    if (remaining > 0) {
+      lines.push(`*+ ${remaining} more ${remaining === 1 ? "player" : "players"} on the full recap*`);
+    }
+    embed.setDescription(lines.join("\n"));
+  }
+
+  for (const [name, value] of monthlyAchievementsFields(monthlyAchievements)) {
+    embed.addFields({ name, value, inline: false });
+  }
+
+  return embed;
+}
+
+function moreLine(total: number, shown: number): string | null {
+  const rem = total - shown;
+  if (rem <= 0) return null;
+  return `*…and ${rem} more on the live board*`;
+}
+
+export function dailyLeaderboardTeaserEmbed(
+  gameDate: string,
+  scores: db.HighlightScoreInput[],
+  teamMap?: Record<string, TeamKey> | null,
+): EmbedBuilder {
+  const embed = new EmbedBuilder()
+    .setTitle(`📍 MapTap Daily — ${fmtFullDayMonthDay(gameDate)} (${scores.length} posted)`)
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  if (scores.length === 0) {
+    embed.setDescription(`No scores posted yet today. Play at [maptap.gg](${MAPTAP_URL})`);
+    return embed;
+  }
+
+  const lines = scores.slice(0, 5).map((row, i) => {
+    const name = taggedName(row.username, db.rowDiscordId(row), teamMap);
+    return `${MEDAL[i + 1] ?? `${i + 1}.`} ${name} — **${row.final_score}**`;
+  });
+  const tail = moreLine(scores.length, 5);
+  if (tail) lines.push(tail);
+  embed.setDescription(lines.join("\n"));
+  return embed;
+}
+
+export function weeklyLeaderboardTeaserEmbed(
+  isoYear: number,
+  isoWeek: number,
+  weeklyData: db.WeeklyScoreEntry[],
+  teamMap?: Record<string, TeamKey> | null,
+): EmbedBuilder {
+  const [startStr, endStr] = isoWeekDateRange(isoYear, isoWeek);
+  const active = weeklyData
+    .filter((d) => d.weekly_score > 0)
+    .sort((a, b) => b.weekly_avg - a.weekly_avg);
+  const embed = new EmbedBuilder()
+    .setTitle(`📅 This Week — ${fmtMonthDay(startStr)} – ${fmtMonthDay(endStr)} (Week ${isoWeek})`)
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  if (active.length === 0) {
+    embed.setDescription("No scores posted yet this week.");
+    return embed;
+  }
+
+  const lines = active.slice(0, 5).map(
+    (d, i) =>
+      `${MEDAL[i + 1] ?? `${i + 1}.`} ${taggedName(d.username, d.discord_id, teamMap)} — **${d.weekly_avg.toFixed(1)} avg** · ${d.best_score} best (${d.games_played}/7)`,
+  );
+  const tail = moreLine(active.length, 5);
+  if (tail) lines.push(tail);
+  embed.setDescription(lines.join("\n"));
+  return embed;
+}
+
+export function monthlyLeaderboardTeaserEmbed(
+  year: number,
+  month: number,
+  monthlyData: db.MonthlyScoreEntry[],
+): EmbedBuilder {
+  const numDays = daysInMonth(year, month);
+  const byAvg = [...monthlyData].sort((a, b) => b.monthly_avg - a.monthly_avg);
+  const embed = new EmbedBuilder()
+    .setTitle(`🗓️ ${MONTHS_FULL[month]} ${year} Leaderboard`)
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  if (byAvg.length === 0) {
+    embed.setDescription("No scores posted yet this month.");
+    return embed;
+  }
+
+  const lines = byAvg.slice(0, 5).map(
+    (d, i) =>
+      `${MEDAL[i + 1] ?? `${i + 1}.`} ${escapeMarkdown(d.username)} — **${d.monthly_avg.toFixed(1)} avg** · ${d.best_score} best (${d.games_played}/${numDays})`,
+  );
+  const tail = moreLine(byAvg.length, 5);
+  if (tail) lines.push(tail);
+  embed.setDescription(lines.join("\n"));
+  return embed;
+}
+
+export function allTimeLeaderboardTeaserEmbed(rows: db.AllTimeRow[]): EmbedBuilder {
+  const embed = new EmbedBuilder()
+    .setTitle("🌍 All-Time Leaderboard")
+    .setColor(EMBED_COLOR)
+    .setURL(MAPTAP_URL);
+
+  if (rows.length === 0) {
+    embed.setDescription("No scores yet.");
+    return embed;
+  }
+
+  const lines = rows.slice(0, 5).map(
+    (row, i) =>
+      `${medal(i + 1)} **${escapeMarkdown(row.username)}** — **${row.best_score}** best · ${row.avg_score.toFixed(0)} avg · ${row.games_played} games`,
+  );
+  const tail = moreLine(rows.length, 5);
+  if (tail) lines.push(tail);
+  embed.setDescription(lines.join("\n"));
+  return embed;
+}
+
+export function handicapLeaderboardTeaserEmbed(
+  entries: { username: string; raw: number; adjusted: number }[],
+): EmbedBuilder {
+  const embed = new EmbedBuilder()
+    .setTitle("♿ Handicap Leaderboard")
+    .setColor(EMBED_COLOR);
+
+  if (entries.length === 0) {
+    embed.setDescription("Not enough qualifying data for today yet.");
+    return embed;
+  }
+
+  const lines = entries.slice(0, 5).map((e, i) => {
+    const delta = e.adjusted - e.raw;
+    const deltaStr = delta >= 0 ? `+${delta.toFixed(0)}` : delta.toFixed(0);
+    return `${medal(i + 1)} **${escapeMarkdown(e.username)}** — **${e.adjusted.toFixed(0)}** adj *(raw ${e.raw}, ${deltaStr})*`;
+  });
+  const tail = moreLine(entries.length, 5);
+  if (tail) lines.push(tail);
+  embed.setDescription(lines.join("\n"));
+  return embed;
+}
+
+export function playerStatsTeaserEmbed(
+  username: string,
+  stats: PlayerStats,
+  badgeCount: number,
+  showTeamRecord = true,
+): EmbedBuilder {
+  const bestStr = stats.best_score !== null ? String(stats.best_score) : "—";
+  const teamPart = showTeamRecord
+    ? `  ·  ⚔️ ${stats.team_wins}W–${stats.team_losses}L${stats.team_ties ? `–${stats.team_ties}T` : ""}`
+    : "";
+
+  const lines = [
+    `**Best:** ${bestStr}  ·  **30d Avg:** ${stats.rolling_avg.toFixed(1)}  ·  **All Avg:** ${stats.avg_score.toFixed(1)}`,
+    `**Games:** ${stats.games_played}  ·  **Streak:** ${stats.streak}d${teamPart}`,
+    `🎯 ${stats.perfect_rounds} Perfect Rds  ·  🦃 ${stats.turkeys}  ·  🏆 ${badgeCount} Badges`,
+  ];
+
+  return new EmbedBuilder()
+    .setTitle(`📊 Stats — ${username}`)
+    .setDescription(lines.join("\n"))
+    .setColor(EMBED_COLOR);
+}
+
+export function achievementsTeaserEmbed(
+  username: string,
+  achievements: db.AchievementRow[],
+): EmbedBuilder {
+  const embed = new EmbedBuilder()
+    .setTitle(`🏆 Achievements — ${username}`)
+    .setColor(EMBED_COLOR);
+
+  if (achievements.length === 0) {
+    embed.setDescription("No achievements yet. Get out there and play!");
+    return embed;
+  }
+
+  const byType = new Map<string, number>();
+  for (const a of achievements) {
+    let t = a.achievement_type;
+    if (t.startsWith("score_milestone_")) t = "score_milestone";
+    else if (t.startsWith("perfect_round_milestone_")) t = "perfect_round_milestone";
+    byType.set(t, (byType.get(t) ?? 0) + 1);
+  }
+
+  const entries = [...byType.entries()];
+  const lines = entries.slice(0, 5).map(([achievementType, count]) => {
+    let label = ACHIEVEMENT_LABELS[achievementType];
+    if (!label) {
+      if (achievementType === "score_milestone") label = "🏆 Score Milestone";
+      else if (achievementType === "perfect_round_milestone") label = "💯 Perfect Round Milestone";
+      else {
+        label = achievementType
+          .split("_")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ");
+      }
+    }
+    return `**${label}** × ${count}`;
+  });
+  if (entries.length > 5) {
+    lines.push(`*…and ${entries.length - 5} more badge types on your profile*`);
+  }
+
+  embed.setDescription(lines.join("\n"));
+  return embed;
 }
 
 export function cheatDetectedEmbed(

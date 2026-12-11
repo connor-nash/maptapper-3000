@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build:bot": "tsc",
+    "build:web": "vite build",
+    "build": "npm run build:bot && npm run build:web",
     "start": "node --no-warnings dist/bot.js",
     "dev": "tsx src/bot.ts",
+    "dev:web": "vite",
+    "preview:ui": "tsx src/web/preview.ts",
     "test": "NODE_NO_WARNINGS=1 vitest run"
   },
   "dependencies": {
@@ -14,9 +18,22 @@
     "dotenv": "^16.4.7"
   },
   "devDependencies": {
+    "@fontsource-variable/cinzel": "^5.2.5",
+    "@fontsource-variable/jetbrains-mono": "^5.2.5",
+    "@fontsource-variable/plus-jakarta-sans": "^5.2.5",
+    "@tailwindcss/vite": "^4.1.0",
     "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.475.0",
+    "motion": "^12.4.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
+    "vite": "^6.2.0",
     "vitest": "^3.0.5"
   }
 }

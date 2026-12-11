@@ -1,4 +1,4 @@
-import type { EmbedBuilder, Guild } from "discord.js";
+import type { ActionRowBuilder, ButtonBuilder, EmbedBuilder, Guild } from "discord.js";
 import * as ach from "../achievements.js";
 import {
   addDays,
@@ -15,10 +15,14 @@ import {
 import * as db from "../database.js";
 import * as embeds from "../embeds.js";
 import * as teams from "../teams.js";
+import { buildWebUrl } from "../web/links.js";
 
 export interface SchedulerChannel {
   guild?: Guild | null;
-  send(payload: { embeds: EmbedBuilder[] }): Promise<unknown>;
+  send(payload: {
+    embeds: EmbedBuilder[];
+    components?: ActionRowBuilder<ButtonBuilder>[];
+  }): Promise<unknown>;
 }
 
 export interface SchedulerClient {
@@ -190,21 +194,31 @@ export class Scheduler {
   private async postDailySummary(channel: SchedulerChannel, forDate: string): Promise<void> {
     const scores = db.getScoresForDate(forDate);
     const teamMap = teams.isTeamBattleActive() ? db.getTeamMapForDate(forDate) : null;
-    const embed = embeds.dailyLeaderboardEmbed(forDate, scores, teamMap);
-
     const dailyAchievements = ach.checkDailyAchievements(forDate);
-    for (const [name, value] of embeds.dailyAchievementsField(dailyAchievements)) {
-      embed.addFields({ name, value, inline: false });
-    }
-
-    await channel.send({ embeds: [embed] });
-
     const dailyBattle = teams.getDailyTeamBattle(forDate);
+
+    const embed = embeds.dailyMorningTeaserEmbed(
+      forDate,
+      scores,
+      teamMap,
+      dailyAchievements,
+      dailyBattle,
+    );
+
+    const buttons: embeds.LinkButtonSpec[] = [
+      { label: "Open Full Recap", emoji: "🗺️", url: buildWebUrl(`/daily/${forDate}`) },
+    ];
     if (dailyBattle) {
-      await channel.send({
-        embeds: [embeds.dailyTeamBattleEmbed(forDate, dailyBattle.battle, dailyBattle.day)],
+      buttons.push({
+        label: `Week ${dailyBattle.iso_week} Team Battle`,
+        emoji: "⚔️",
+        url: buildWebUrl(`/teams/${dailyBattle.iso_year}-W${pad2(dailyBattle.iso_week)}`, {
+          day: forDate,
+        }),
       });
     }
+
+    await channel.send({ embeds: [embed], components: [embeds.buildLinkRow(buttons)] });
   }
 
   private async postWeeklySummary(
@@ -214,24 +228,26 @@ export class Scheduler {
   ): Promise<void> {
     const weeklyData = db.computeWeeklyScores(isoYear, isoWeek);
     const bungus = db.getWeeklyBungus(isoYear, isoWeek);
-    const weekScores = db.getScoresForWeek(isoYear, isoWeek);
     const teamMap = teams.isTeamBattleActive() ? db.getTeamMapForWeek(isoYear, isoWeek) : null;
+    const weeklyAchievements = ach.checkWeeklyAchievements(isoYear, isoWeek);
 
-    const embed = embeds.weeklyLeaderboardEmbed(
+    const embed = embeds.weeklyTeaserEmbed(
       isoYear,
       isoWeek,
       weeklyData,
       bungus,
-      weekScores,
+      weeklyAchievements,
       teamMap,
     );
+    const row = embeds.buildLinkRow([
+      {
+        label: `Open Week ${isoWeek} Recap`,
+        emoji: "📅",
+        url: buildWebUrl(`/weekly/${isoYear}-W${pad2(isoWeek)}`),
+      },
+    ]);
 
-    const weeklyAchievements = ach.checkWeeklyAchievements(isoYear, isoWeek);
-    for (const [name, value] of embeds.weeklyAchievementsFields(weeklyAchievements, teamMap)) {
-      embed.addFields({ name, value, inline: false });
-    }
-
-    await channel.send({ embeds: [embed] });
+    await channel.send({ embeds: [embed], components: [row] });
   }
 
   async crownBungusJones(
@@ -289,8 +305,15 @@ export class Scheduler {
     }
 
     await this.postOnce("team_results", period, async () => {
-      const embed = embeds.teamBattleEmbed(isoYear, isoWeek, battle, true);
-      await channel.send({ embeds: [embed] });
+      const embed = embeds.teamBattleTeaserEmbed(isoYear, isoWeek, battle, true);
+      const row = embeds.buildLinkRow([
+        {
+          label: `Full Week ${isoWeek} Battle Results`,
+          emoji: "⚔️",
+          url: buildWebUrl(`/teams/${isoYear}-W${pad2(isoWeek)}`),
+        },
+      ]);
+      await channel.send({ embeds: [embed], components: [row] });
       db.saveWeeklyTeamResult(
         isoYear,
         isoWeek,
@@ -334,14 +357,27 @@ export class Scheduler {
     }
 
     const posted = await this.postOnce("team_draft", currPeriod, async () => {
-      await channel.send({
-        embeds: [embeds.teamDraftEmbed(currYear, currWeek, prevWeek, roster)],
-      });
+      const embed = embeds.teamDraftTeaserEmbed(currYear, currWeek, prevWeek, roster);
+      const row = embeds.buildLinkRow([
+        {
+          label: `View Week ${currWeek} Rosters`,
+          emoji: "🧢",
+          url: buildWebUrl(`/teams/${currYear}-W${pad2(currWeek)}`, { tab: "draft" }),
+        },
+      ]);
+      await channel.send({ embeds: [embed], components: [row] });
     });
 
     if (posted) {
       await this.postOnce("team_rules", "initial", async () => {
-        await channel.send({ embeds: [embeds.teamRulesEmbed()] });
+        const row = embeds.buildLinkRow([
+          {
+            label: "Open Team Battle & Rules",
+            emoji: "⚔️",
+            url: buildWebUrl("/teams", { tab: "rules" }),
+          },
+        ]);
+        await channel.send({ embeds: [embeds.teamRulesEmbed()], components: [row] });
       });
       await this.runSafely("Sync team roles", () =>
         teams.syncTeamRoles(channel.guild ?? null, roster),
@@ -355,14 +391,16 @@ export class Scheduler {
     month: number,
   ): Promise<void> {
     const monthlyData = db.computeMonthlyScores(year, month);
-    const monthScores = db.getScoresForMonth(year, month);
-    const embed = embeds.monthlyLeaderboardEmbed(year, month, monthlyData, monthScores);
-
     const monthlyAchievements = ach.checkMonthlyAchievements(year, month);
-    for (const [name, value] of embeds.monthlyAchievementsFields(monthlyAchievements)) {
-      embed.addFields({ name, value, inline: false });
-    }
+    const embed = embeds.monthlyTeaserEmbed(year, month, monthlyData, monthlyAchievements);
+    const row = embeds.buildLinkRow([
+      {
+        label: `Open ${embeds.MONTHS_FULL[month]} Recap`,
+        emoji: "🗓️",
+        url: buildWebUrl(`/monthly/${pad4(year)}-${pad2(month)}`),
+      },
+    ]);
 
-    await channel.send({ embeds: [embed] });
+    await channel.send({ embeds: [embed], components: [row] });
   }
 }
