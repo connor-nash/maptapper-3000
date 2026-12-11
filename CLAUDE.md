@@ -6,7 +6,16 @@
 
 **After making changes:** Always summarize what changed in plain English and explain the real-world impact — what the user will see or experience differently, what behavior changed, what risk was removed. Do not just describe the code.
 
-**When planning:** Explain the plan in real-world terms — what will happen, what will look different, what could go wrong. For any UI feature, include an ASCII mockup before writing any code so the layout is agreed on first.
+**When planning:** Explain the plan in real-world terms — what will happen, what will look different, what could go wrong. For any UI feature, include an ASCII mockup before writing any code so the layout is agreed on first. Always ask MC questions for product and UI/UX decisions before building.
+
+### UI & Product Direction (Companion Web App)
+
+- **Pivot from static PNG scoreboards to a live Companion Web App:** Static rendered `.png` cards in Discord felt limiting on mobile and lacked real interactivity or animation. Instead, Discord scheduled recaps and `/leaderboard` will post **truncated teaser summaries** with a direct link/button driving players into a **live Companion Scoreboard & Survey Web App** (hosted alongside the bot on the same Fly.io machine and SQLite database), where rich animations, interactive views, and multi-question surveys have no Discord embed or image limits.
+- **Mobile-first design:** ~99% of players view recaps on their phones (~14–17 daily players, ~20 active players / 10v10 teams). Every web view must be designed mobile-first for phone viewports.
+- **Standard MapTap terminology only:** Keep authentic labels (`MapTap Daily`, `Week N Team Battle`, `Team Magma`, `Team Ocean`, `Weekly Bonuses (Current Standings)`) — no corny renamed labels (`Expedition`, `Realm War`, `Clan`, `Warriors`, `Spoils`).
+- **Approved visual themes to carry into the Web App:**
+  - *Individual / Daily / Weekly boards:* **Topographic Explorer Map** theme (elevation contour lines, cartographic scale borders, brass/emerald palette, compass accents, MapTap round emojis `🎯`/`🔥`/`🎉`/`😱`, podium spotlight).
+  - *Team Battles:* **Medieval Elemental Magma vs. Ocean** clash theme (volcanic lava/embers vs. crashing ocean swells, crossed-swords `VS` shield), including **per-player daily point attribution across the full 10v10 rosters** (who earned/lost which points, who played for 0 bonus pts toward team avg, and who did not play).
 
 **When you are wrong or miss something:** Present the fix. No excuses, no spin, no framing a failure as partial success.
 
@@ -64,11 +73,14 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 
 ## Deployment
 
-- **Platform:** Fly.io (free tier, `dfw` region), single shared-CPU machine with 1 GB RAM.
+- **Platform:** Fly.io (free tier, `dfw` region), single shared-CPU machine with 1 GB RAM (`maptapper-3000`, machine `7841613cd99ee8`).
+- **Branch / cutover status:**
+  - `ts-migration` holds the completed, tested Phase 1 TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`, 45 Vitest unit tests, all 5 `TODO.md` bug fixes).
+  - `main` and live Fly.io (`7841613cd99ee8`) **still run the legacy Python bot untouched** until `ts-migration` (plus the upcoming Companion Web App) is merged and deployed.
 - **Database:** SQLite at `/app/data/maptap.db` on a persistent Fly volume named `data`. Never in-memory, never the container filesystem.
 - **CI/CD:** GitHub Actions deploys on every push to `main` via `flyctl deploy --remote-only`. The `FLY_API_TOKEN` secret must be set in the GitHub repo.
 - **Secrets:** Only `DISCORD_TOKEN` — set via `fly secrets set DISCORD_TOKEN=...`, never committed.
-- **Local dev:** Copy `env.example` → `.env`, run `npm run dev` (or `npm run build && npm start`). SQLite DB writes to `maptap.db` in the project root (covered by `.gitignore`).
+- **Local dev & safe testing:** Copy `env.example` → `.env` using a separate private test Discord application (**`MapTapper Dev`**) in a private test server (`maptap.db` in project root, covered by `.gitignore`). **Never** run locally with the live production `DISCORD_TOKEN` while Fly.io is running. `npm run dev` only needs to run while actively testing live Discord interactions.
 
 ---
 
@@ -120,8 +132,7 @@ DB_PATH         # SQLite file path — defaults to "maptap.db"; overridden to "/
 
 ## Platform Rules
 
-- **`fly ssh console` is broken** (returns 502). Use `fly machine exec <machine-id> "node -e \"...\""` to run one-off DB queries or fixes against the live database.
-- **Fly.io machine ID** is needed for `fly machine exec`. Get it with `fly machine list`.
+- **`fly ssh console` is broken** (returns 502). Use `fly machine exec 7841613cd99ee8 ...` for one-off read-only DB queries against the live database — use `python3 -c "..."` (with `file:/app/data/maptap.db?mode=ro`) while `main` still runs Python, and `node -e "..."` after TypeScript cutover. Get/verify machine IDs with `fly machine list`.
 - **Slash command sync** happens on `ClientReady` via `client.application.commands.set(...)` (and dynamically at the Team Battle launch time).
 - **Message Content Intent** and **Server Members Intent** must be enabled in the Discord Developer Portal (Bot tab → Privileged Gateway Intents).
 - **WAL mode** is enabled on the SQLite DB. Do not open the DB file with tools that don't support WAL — they may see stale data or corrupt the journal.

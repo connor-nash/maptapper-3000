@@ -6,10 +6,12 @@
 2. Click **New Application** → name it "MapTapper 3000"
 3. Go to the **Bot** tab on the left
 4. Click **Add Bot** → confirm
-5. Under **Privileged Gateway Intents**, enable:
+5. Under **Privileged Gateway Intents**, enable both:
    - ✅ **Message Content Intent** (required to read score pastes)
-6. Click **Save Changes**
-7. Click **Reset Token** → copy and save the token — you'll need this (treat it like a password)
+   - ✅ **Server Members Intent** (required for Bungus nickname locking and Team Battle role sync)
+6. *(Optional — private test bots only)* If you toggle **Public Bot** OFF, first set **Installation → Install Link** to **`None`**, otherwise Discord will reject saving **Bot** changes.
+7. Click **Save Changes**
+8. Click **Reset Token** → copy and save the token — you'll need this (treat it like a password)
 
 ## Step 2: Invite the Bot to Your Server
 
@@ -18,19 +20,22 @@
    - ✅ `bot`
    - ✅ `applications.commands`
 3. Under **Bot Permissions**, check:
-   - ✅ Read Messages/View Channels
+   - ✅ View Channels
    - ✅ Send Messages
    - ✅ Embed Links
+   - ✅ Attach Files
    - ✅ Add Reactions
    - ✅ Read Message History
+   - ✅ Manage Roles
+   - ✅ Manage Nicknames
 4. Copy the generated URL at the bottom and open it in your browser
 5. Select your server and authorize
 
-## Step 3: Install Python (if needed)
+> **Local Testing Tip:** Never reuse your live Fly.io `DISCORD_TOKEN` locally. Create a separate **`MapTapper Dev`** application + private 1-person test Discord server so testing never collides with production.
 
-You need Python 3.12+. Check: `python3 --version`
+## Step 3: Install Node.js (if needed)
 
-If not installed: https://www.python.org/downloads/
+You need **Node.js 24+** (for built-in `node:sqlite`). Check: `node --version`
 
 ## Step 4: Set Up the Bot Locally
 
@@ -38,30 +43,27 @@ If not installed: https://www.python.org/downloads/
 # Navigate to the project folder
 cd /path/to/MapTap_Tracker
 
-# Create a virtual environment
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
 # Install dependencies
-pip install -r requirements.txt
+npm install
 
 # Create your .env file
 cp env.example .env
-# Open .env and paste your bot token:
-# DISCORD_TOKEN=your_token_here
+# Open .env and paste your test bot token:
+# DISCORD_TOKEN=your_test_token_here
 ```
 
 ## Step 5: Run the Bot
 
 ```bash
-python bot.py
+npm run dev
 ```
 
 You should see:
 ```
+MapTapper 3000 online as MapTapper Dev#XXXX (...)
 Synced slash commands.
-MapTapper 3000 online as MapTapper 3000#XXXX (123456789)
 ```
+*(You only need `npm run dev` running while actively testing in your test server; press `Ctrl + C` when finished.)*
 
 ## Step 6: Configure the Score Channel in Discord
 
@@ -72,23 +74,16 @@ In your Discord server, run this slash command (you need Administrator):
 
 Done! Now when anyone pastes a MapTap share into that channel, the bot will parse it and track their score.
 
-## Step 7: Seed Starting Data (Optional)
+## Step 7: Seed Starting Legacy High Scores (Optional)
 
-If you have existing scores to enter, use the `seed_score` function in a quick script:
+Pre-bot personal bests are seeded automatically on first boot in `src/bot.ts`, or via `db.seedScore(discordId, username, finalScore)` in `src/database.ts`:
 
-```python
-# seed.py — run once then delete
-import asyncio
-from database import seed_score, init_db
+```ts
+import * as db from "./src/database.js";
 
-async def main():
-    await init_db()
-    # Format: discord_id, display_name, YYYY-MM-DD, [r1,r2,r3,r4,r5], final_score
-    await seed_score("123456789", "PlayerOne", "2026-10-14", [88, 96, 97, 97, 7], 690)
-    await seed_score("987654321", "PlayerTwo", "2026-10-14", [95, 92, 88, 80, 89], 872)
-    print("Done!")
-
-asyncio.run(main())
+db.initDb();
+db.seedScore("seed:PlayerOne", "PlayerOne", 990);
+db.seedScore("seed:PlayerTwo", "PlayerTwo", 984);
 ```
 
 To get a player's Discord ID: right-click their name in Discord → Copy User ID

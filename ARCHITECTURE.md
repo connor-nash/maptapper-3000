@@ -2,7 +2,12 @@
 
 ## Overview
 
-A single-process TypeScript Discord bot built with `discord.js` v14 on Node.js 24 (`node:sqlite`). One SQLite database on a persistent Fly.io volume (`/app/data/maptap.db`). No web server, no message queue, no external APIs beyond Discord. Game dates are always taken from the paste text — never derived from the server clock or any timezone. Mountain Time (`mtNow()` / `mtToday()` in `src/config.ts`) is used only for scheduled summary timing and rolling average windows.
+A single-process TypeScript Discord bot built with `discord.js` v14 on Node.js 24 (`node:sqlite`). One SQLite database on a persistent Fly.io volume (`/app/data/maptap.db`). No web server yet, no message queue, no external APIs beyond Discord. Game dates are always taken from the paste text — never derived from the server clock or any timezone. Mountain Time (`mtNow()` / `mtToday()` in `src/config.ts`) is used only for scheduled summary timing and rolling average windows.
+
+## Migration & Runtime Status
+
+- `ts-migration` is the active TypeScript codebase: 100% schema-compatible with live `/app/data/maptap.db`, including identical `summaries_posted` `(summary_type, period)` keys (`daily`, `weekly`, `team_results`, `team_draft`, `team_rules`/`initial`, `monthly`) and `bot_config` keys (`last_top3`, `current_bungus_id`, `maxg_cheat_alert_fired`) so cutover is silent with zero duplicate catch-up spam.
+- Production (`main` on Fly.io `maptapper-3000`) continues running the Python bot untouched while the Companion Scoreboard & Survey Web App phase is built onto `ts-migration`.
 
 ---
 
