@@ -274,7 +274,17 @@ async function handleAdmin(interaction: ChatInputCommandInteraction): Promise<vo
     } else {
       channelStr = "Not configured — run `/admin set-channel`";
     }
-    await interaction.editReply(`**MapTapper 3000 Status**\nScore channel: ${channelStr}`);
+    const row = embeds.buildLinkRow([
+      {
+        label: "Open Companion Web App",
+        emoji: "🗺️",
+        url: buildWebUrl("/daily"),
+      },
+    ]);
+    await interaction.editReply({
+      content: `**MapTapper 3000 Status**\nScore channel: ${channelStr}`,
+      components: [row],
+    });
     return;
   }
 

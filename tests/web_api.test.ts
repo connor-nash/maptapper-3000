@@ -197,12 +197,81 @@ describe("Companion Web API & Passcode Deep Links", () => {
     expect(profileRes.statusCode).toBe(200);
     const profile = JSON.parse(profileRes.body) as {
       username: string;
+      today: string;
+      currentWeekPeriod: string;
       recentGames: unknown[];
       achievements: unknown[];
     };
     expect(profile.username).toBe("Connor");
+    expect(profile.today).toBe("2026-12-11");
+    expect(profile.currentWeekPeriod).toBe("2026-W50");
     expect(profile.recentGames.length).toBeGreaterThan(0);
     expect(profile.achievements.length).toBeGreaterThan(0);
+  });
+
+  it("tags player profile score history with weekly Drop-2 countedInWeekly flags", () => {
+    setClockForTests(() => makeMtDateTime("2026-12-13", 12, 0));
+    const pid = db.upsertPlayer("u_history", "HistoryPlayer");
+
+    // Week 49 (2026-11-30..2026-12-06): 5 games -> all 5 count toward Drop-2 Top 5
+    const w49Dates = [
+      ["2026-11-30", 850],
+      ["2026-12-01", 620],
+      ["2026-12-02", 940],
+      ["2026-12-04", 710],
+      ["2026-12-06", 880],
+    ] as const;
+    for (const [date, score] of w49Dates) {
+      db.insertScore(pid, date, [80, 80, 80, 80, 80], score, false, null);
+    }
+
+    // Week 50 (2026-12-07..2026-12-13): all 7 days -> lowest 2 dropped, top 5 counted
+    const w50Dates = [
+      ["2026-12-07", 910],
+      ["2026-12-08", 680],
+      ["2026-12-09", 960],
+      ["2026-12-10", 720],
+      ["2026-12-11", 890],
+      ["2026-12-12", 950],
+      ["2026-12-13", 870],
+    ] as const;
+    for (const [date, score] of w50Dates) {
+      db.insertScore(pid, date, [80, 80, 80, 80, 80], score, false, null);
+    }
+
+    const handler = createWebRequestHandler(staticDir);
+    const res = invokeHandler(handler, "/api/players/u_history", {
+      "x-maptap-key": getWebAccessKey(),
+    });
+    expect(res.statusCode).toBe(200);
+    const profile = JSON.parse(res.body) as {
+      today: string;
+      currentWeekPeriod: string;
+      recentGames: {
+        gameDate: string;
+        finalScore: number;
+        isoWeek: number;
+        weekPeriod: string;
+        countedInWeekly: boolean;
+      }[];
+    };
+
+    expect(profile.today).toBe("2026-12-13");
+    expect(profile.currentWeekPeriod).toBe("2026-W50");
+    expect(profile.recentGames).toHaveLength(12);
+
+    const byDate = new Map(profile.recentGames.map((g) => [g.gameDate, g]));
+    for (const [date] of w49Dates) {
+      expect(byDate.get(date)?.weekPeriod).toBe("2026-W49");
+      expect(byDate.get(date)?.isoWeek).toBe(49);
+      expect(byDate.get(date)?.countedInWeekly).toBe(true);
+    }
+
+    expect(byDate.get("2026-12-08")?.countedInWeekly).toBe(false);
+    expect(byDate.get("2026-12-10")?.countedInWeekly).toBe(false);
+    for (const date of ["2026-12-07", "2026-12-09", "2026-12-11", "2026-12-12", "2026-12-13"]) {
+      expect(byDate.get(date)?.countedInWeekly).toBe(true);
+    }
   });
 
   it("builds passcode deep-link URLs and compact teaser buttons", () => {

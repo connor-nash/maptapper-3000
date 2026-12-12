@@ -28,6 +28,24 @@
 
 - [x] **Mobile-first interactive Scoreboard & Recap Web App** — built phone-first React 19 + Vite + Tailwind + Motion views (`web/`) for Daily, Weekly, Monthly, All-Time (+ Shame Board), Handicap, Player Directory & Profiles, Monday Team Draft, and Team Battles (Nautical Explorer Sea Chart theme for individual/player views; Medieval Magma-vs-Ocean clash theme with dynamic roster per-player daily point attribution for Team Battles; authentic MapTap terminology; exact pasted `round_emojis`; self-hosted assets ready for future Verified Discord Activity cutover).
 
+- [x] **Interactive Player Score History (Heatmap / Bar Chart toggle)** — added `ScoreHistoryCard` and reusable `MiniHeatmapStrip` (`web/src/components/ScoreHistory.tsx`) on player profiles with a shared 50-point cool-to-hot thermal ramp (`<500` through `950–1000`), 16-week scrollable Mon–Sun grid, `14d | 30d | All` bar chart (`500–1000` scale), tap/hover tooltips, and `/api/players/:discordId` weekly Drop-2 `countedInWeekly` flags.
+
 - [ ] **In-app multi-question Feedback & Suggestions Survey** — add SQLite tables and an interactive multi-question survey flow inside the companion web app.
 
-- [x] **Truncated Discord recap teasers + Web App links** — condensed 7 AM scheduled summaries (`src/handlers/scheduler.ts` / `src/embeds.ts`) and `/leaderboard`, `/mystats`, `/stats`, `/achievements` replies (`src/commands/index.ts`) into compact teaser embeds with `ButtonStyle.Link` passcode deep-links into the web app.
+- [x] **Truncated Discord recap teasers + Web App links** — condensed 7 AM scheduled summaries (`src/handlers/scheduler.ts` / `src/embeds.ts`) and `/leaderboard`, `/mystats`, `/stats`, `/achievements`, `/admin status` replies (`src/commands/index.ts`) into compact teaser embeds/ephemeral links with `ButtonStyle.Link` passcode deep-links into the web app.
+
+## Planned Features & Ideas
+
+- [ ] **Dynamic Playstyle Archetypes** — compute rolling 30-day player archetype badges automatically and display the active badge on Player Profiles and Draft Scouting Cards (*The Metronome*: lowest standard deviation / most consistent band; *Boom or Bust*: highest variance between big games and tanks; *The Closer*: statistically higher Fri–Sun team-battle average; *The Ghost*: high average with frequent missed days; *The Anchor*: reliably holds the team floor without extremes).
+
+- [ ] **Weekly Captain's Draft** — async-first snake draft inside the Companion Web App / Discord Activity:
+  - Captain picks trigger a Discord bot ping with a direct link into the draft for the next captain, plus live WebSocket sync when both captains are online simultaneously.
+  - Draft scouting cards display each player's last-7-day average, 5-day `MiniHeatmapStrip`, and active Playstyle Archetype badge.
+  - Bot auto-posts final drafted rosters to Discord on completion with a dedicated snarky shoutout for *Mr. Irrelevant* (last pick).
+
+- [ ] **Limited H2H Challenges ("Team Duels")** — allow captains to lock in up to **one 1v1 Duel per weekly team battle** (post-draft or mid-week for a chosen day) for a modest flat team bonus, with a pinned Duel Spotlight card at the top of the Team Battle tab showing live `Pending / Submitted` status for both competitors.
+
+- [ ] **Score-Gated Daily MapTap Trivia (AI-Powered)** — daily 5-question trivia challenge unlocked strictly per-player after posting that puzzle date's MapTap score:
+  - Gate trivia behind `hasScoreForDate(playerId, puzzleDate)` keyed to puzzle date (never server UTC), and attach an ephemeral/DM unlock button when the bot parses a user's daily paste.
+  - Add private admin `/set-locations` command accepting the day's 5 MapTap locations and calling an LLM API with a strict JSON schema to generate 5 escalating multiple-choice questions (4 options, 1 correct answer, 1-sentence "why" reveal): 3 location-specific (food, weird facts, culture, this day in history, "Two Truths and a Lie") + 2 unambiguous "Across the 5" showdowns (furthest north/south, elevation, population, non-capital, Odd One Out).
+  - Include a 15–20s countdown timer per question, separate Trivia accuracy/streaks/badges on Player Profiles (keeping MapTap averages clean), optional light Team Battle tiebreaker/bonus if 75%+ of a team answers correctly, spoiler-free `🟩🟩🟥🟩🟩` share grid, and a nightly trivia recap post once the day closes.

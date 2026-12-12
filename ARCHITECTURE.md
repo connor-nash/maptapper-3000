@@ -6,8 +6,7 @@ A single-process TypeScript Discord bot and embedded HTTP web server built with 
 
 ## Migration & Runtime Status
 
-- `ts-migration` is the active TypeScript codebase: 100% schema-compatible with live `/app/data/maptap.db`, including identical `summaries_posted` `(summary_type, period)` keys (`daily`, `weekly`, `team_results`, `team_draft`, `team_rules`/`initial`, `monthly`) and `bot_config` keys (`last_top3`, `current_bungus_id`, `maxg_cheat_alert_fired`) so cutover is silent with zero duplicate catch-up spam.
-- Production (`main` on Fly.io `maptapper-3000`) continues running the Python bot untouched while `ts-migration` prepares the TypeScript port + Companion Web App for cutover.
+- Production (`main` on Fly.io `maptapper-3000`) runs the TypeScript `discord.js` v14 + Node 24 (`node:sqlite`, `node:http`) bot and embedded Companion Scoreboard Web App directly against `/app/data/maptap.db`, sharing identical `summaries_posted` `(summary_type, period)` keys (`daily`, `weekly`, `team_results`, `team_draft`, `team_rules`/`initial`, `monthly`) and `bot_config` keys (`last_top3`, `current_bungus_id`, `maxg_cheat_alert_fired`) for zero-spam continuity across deploys.
 
 ---
 
@@ -63,7 +62,7 @@ All slash commands in `src/commands/index.ts` call `deferReply()` before DB/Disc
 - **`/teamrules`** (synced once `teams.isTeamBattleActive()`): replies ephemerally with `embeds.teamRulesEmbed()` + link button to `/teams?tab=rules`.
 - **`/mystats` / `/stats @user`** (`src/streak.ts`): posts `playerStatsTeaserEmbed` (Best, 30d/All Avg, Games, Streak, Team Record, Perfect Rds, Turkeys, Badge count) + link button to `/player/:discordId`.
 - **`/achievements`**: posts `achievementsTeaserEmbed` (top 5 badge types + overflow count) + link button to `/player/:discordId`.
-- **`/admin`**: Administrator-gated subcommands `set-channel`, `reset`, `status`, `link-player`, `recover-scores` (which also backfills missing `round_emojis` on existing scores found in channel history).
+- **`/admin`**: Administrator-gated ephemeral subcommands `set-channel`, `reset`, `status` (includes an ephemeral `🗺️ Open Companion Web App` deep-link button to `/daily`), `link-player`, `recover-scores` (which also backfills missing `round_emojis` on existing scores found in channel history).
 
 ---
 
@@ -87,7 +86,7 @@ All slash commands in `src/commands/index.ts` call `deferReply()` before DB/Disc
   - Non-`/api/*` requests serve static files from `dist/web/` or fall back to `dist/web/index.html` for SPA deep links.
 - **Frontend (`web/` → `dist/web/`)**:
   - React 19 + Vite + Tailwind CSS + Motion (`motion/react`) + self-hosted `@fontsource-variable` fonts (zero external CDNs, iframe-safe `100dvh` layout, and a clean `ViewerAuthMode` hook ready for future Verified Discord Activity SDK cutover).
-  - Individual boards & player profiles use the **Nautical Explorer Sea Chart** theme (Candlelit Dark Vellum canvas, swinging mariner's compass rose, cartouches, tall ships, and Kraken accents) with exact stored `roundEmojis`.
+  - Individual boards & player profiles use the **Nautical Explorer Sea Chart** theme (Candlelit Dark Vellum canvas, swinging mariner's compass rose, cartouches, tall ships, and Kraken accents) with exact stored `roundEmojis`. Player profiles include an interactive `Heatmap | Bars` **Score History** visualization (`ScoreHistoryCard` + reusable `MiniHeatmapStrip`) sharing a 50-point cool-to-hot thermal scale (`<500` to `950–1000`), interactive tap/hover tooltips, and per-game Mon–Sun Drop-2 `countedInWeekly` flags from `/api/players/:discordId`.
   - Team Battles use the **Medieval Elemental Magma vs. Ocean** theme with dynamic roster sizes (`N vs M`) and full per-player daily point attribution (`team_avg_bonus + sum(net_points) === team.total`).
 - **Standalone UI Preview (`src/web/preview.ts` / `npm run preview:ui`)**:
   - Seeds an isolated `preview.db` with multi-week sample data (`8 vs 7` dynamic rosters, exact emojis/flags, Fumbles, Twinsies, Bungus Jones) and serves the web app on `PORT` (`3000`) with `WEB_ACCESS_KEY=preview` without needing a Discord token.

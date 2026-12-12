@@ -9,6 +9,7 @@ import {
   SailingShipDivider,
 } from "../components/NauticalArt";
 import { RoundPills, TeamBadge } from "../components/RoundPills";
+import { ScoreHistoryCard } from "../components/ScoreHistory";
 import { PlayerProfileResponse } from "../types";
 import { fmtShortDayDate } from "../utils/format";
 
@@ -223,6 +224,13 @@ export function PlayerProfileView({
           </div>
         </div>
       </CartoucheCard>
+
+      <ScoreHistoryCard
+        games={profile.recentGames}
+        today={profile.today}
+        currentWeekPeriod={profile.currentWeekPeriod}
+        className="mt-4"
+      />
 
       <CartoucheCard className="mt-4 p-4">
         <h3 className="font-display text-xs font-bold tracking-wider text-[#f2d28b] uppercase">

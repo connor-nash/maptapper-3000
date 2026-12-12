@@ -761,6 +761,7 @@ function buildPlayerProfilePayload(discordId: string) {
 
   const today = mtToday();
   const currWeek = getIsoWeek(today);
+  const currentWeekPeriod = `${currWeek.isoYear}-W${pad2(currWeek.isoWeek)}`;
   const teamBattleActive = teams.isTeamBattleActive();
   const teamMap = teamBattleActive
     ? db.getTeamMapForWeek(currWeek.isoYear, currWeek.isoWeek)
@@ -786,16 +787,49 @@ function buildPlayerProfilePayload(discordId: string) {
     };
   });
 
-  const recentGames = db
-    .getPlayerAllScores(player.id)
+  const allLiveScores = db.getPlayerAllScores(player.id);
+  const scoresByWeek = new Map<
+    string,
+    { isoYear: number; isoWeek: number; scoreByDate: Map<string, number> }
+  >();
+  for (const s of allLiveScores) {
+    const wk = getIsoWeek(s.game_date);
+    const weekPeriod = `${wk.isoYear}-W${pad2(wk.isoWeek)}`;
+    let bucket = scoresByWeek.get(weekPeriod);
+    if (!bucket) {
+      bucket = { isoYear: wk.isoYear, isoWeek: wk.isoWeek, scoreByDate: new Map() };
+      scoresByWeek.set(weekPeriod, bucket);
+    }
+    bucket.scoreByDate.set(s.game_date, s.final_score);
+  }
+
+  const droppedDates = new Set<string>();
+  for (const { isoYear, isoWeek, scoreByDate } of scoresByWeek.values()) {
+    const [startDate] = isoWeekDateRange(isoYear, isoWeek);
+    const slots = Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(startDate, i);
+      return { date, val: scoreByDate.get(date) ?? -1, i };
+    }).sort((a, b) => (a.val !== b.val ? a.val - b.val : a.i - b.i));
+    for (const slot of slots.slice(0, WEEK_DROPS)) {
+      if (slot.val >= 0) droppedDates.add(slot.date);
+    }
+  }
+
+  const recentGames = allLiveScores
     .slice()
     .reverse()
-    .map((s) => ({
-      gameDate: s.game_date,
-      finalScore: s.final_score,
-      rounds: JSON.parse(s.round_scores) as number[],
-      roundEmojis: db.parseRoundEmojis(s.round_emojis),
-    }));
+    .map((s) => {
+      const wk = getIsoWeek(s.game_date);
+      return {
+        gameDate: s.game_date,
+        finalScore: s.final_score,
+        rounds: JSON.parse(s.round_scores) as number[],
+        roundEmojis: db.parseRoundEmojis(s.round_emojis),
+        isoWeek: wk.isoWeek,
+        weekPeriod: `${wk.isoYear}-W${pad2(wk.isoWeek)}`,
+        countedInWeekly: !droppedDates.has(s.game_date),
+      };
+    });
 
   // Include legacy personal best if they have no live games yet
   const allScoresIncludingLegacy = db.getPlayerScores(player.id, 1);
@@ -808,6 +842,8 @@ function buildPlayerProfilePayload(discordId: string) {
     playerId: player.id,
     discordId: player.discord_id,
     username: player.username,
+    today,
+    currentWeekPeriod,
     currentTeam: teamMap[player.discord_id] ?? null,
     isBungus: Boolean(bungusId && bungusId === player.discord_id),
     teamBattleActive,

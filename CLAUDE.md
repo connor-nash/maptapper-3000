@@ -79,9 +79,7 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 ## Deployment
 
 - **Platform:** Fly.io (free tier, `dfw` region), single shared-CPU machine with 1 GB RAM (`maptapper-3000`, machine `7841613cd99ee8`).
-- **Branch / cutover status:**
-  - `ts-migration` holds the TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`, 51 Vitest tests) and the mobile-first Companion Scoreboard Web App + truncated Discord teasers.
-  - `main` and live Fly.io (`7841613cd99ee8`) **still run the legacy Python bot untouched** until `ts-migration` is reviewed, merged, and deployed.
+- **Runtime:** `main` deploys the TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`) along with the embedded Companion Scoreboard Web App (`dist/web/`) and truncated Discord teasers to Fly.io.
 - **Database:** SQLite at `/app/data/maptap.db` on a persistent Fly volume named `data`. Never in-memory, never the container filesystem.
 - **CI/CD:** GitHub Actions deploys on every push to `main` via `flyctl deploy --remote-only`. The `FLY_API_TOKEN` secret must be set in the GitHub repo.
 - **Secrets:** Only `DISCORD_TOKEN` — set via `fly secrets set DISCORD_TOKEN=...`, never committed. Web passcode links auto-generate `bot_config.web_access_key` unless overridden by `WEB_ACCESS_KEY`.
@@ -140,7 +138,7 @@ WEB_ACCESS_KEY  # Optional fixed passcode for web links; auto-generated and pers
 
 ## Platform Rules
 
-- **`fly ssh console` is broken** (returns 502). Use `fly machine exec 7841613cd99ee8 ...` for one-off read-only DB queries against the live database — use `python3 -c "..."` (with `file:/app/data/maptap.db?mode=ro`) while `main` still runs Python, and `node -e "..."` after TypeScript cutover. Get/verify machine IDs with `fly machine list`.
+- **`fly ssh console` is broken** (returns 502). Use `fly machine exec 7841613cd99ee8 -a maptapper-3000 "node -e '...'"` for one-off read-only DB queries against `file:/app/data/maptap.db?mode=ro`. Get/verify machine IDs with `fly machine list`.
 - **Slash command sync** happens on `ClientReady` via `client.application.commands.set(...)` (and dynamically at the Team Battle launch time).
 - **Message Content Intent** and **Server Members Intent** must be enabled in the Discord Developer Portal (Bot tab → Privileged Gateway Intents).
 - **WAL mode** is enabled on the SQLite DB. Do not open the DB file with tools that don't support WAL — they may see stale data or corrupt the journal.

@@ -355,10 +355,22 @@ export interface PlayersListResponse {
   }[];
 }
 
+export interface PlayerProfileGame {
+  gameDate: string;
+  finalScore: number;
+  rounds: number[];
+  roundEmojis: (string | null)[] | null;
+  isoWeek: number;
+  weekPeriod: string;
+  countedInWeekly: boolean;
+}
+
 export interface PlayerProfileResponse {
   playerId: number;
   discordId: string;
   username: string;
+  today: string;
+  currentWeekPeriod: string;
   currentTeam: TeamKey | null;
   isBungus: boolean;
   teamBattleActive: boolean;
@@ -371,10 +383,5 @@ export interface PlayerProfileResponse {
     metadata: Record<string, unknown> | null;
     createdAt: string;
   }[];
-  recentGames: {
-    gameDate: string;
-    finalScore: number;
-    rounds: number[];
-    roundEmojis: (string | null)[] | null;
-  }[];
+  recentGames: PlayerProfileGame[];
 }
