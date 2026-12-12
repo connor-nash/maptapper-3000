@@ -2,7 +2,7 @@
 
 ## Overview
 
-A single-process TypeScript Discord bot and embedded HTTP web server built with `discord.js` v14 and Node.js 24 (`node:sqlite`, `node:http`). One SQLite database on a persistent Fly.io volume (`/app/data/maptap.db`). The HTTP server serves the compiled mobile-first React Companion Web App (`dist/web/`) and passcode-protected JSON API endpoints directly from the shared WAL-mode SQLite connection. Game dates are always taken from the paste text — never derived from the server clock or any timezone. Mountain Time (`mtNow()` / `mtToday()` in `src/config.ts`) is used only for scheduled summary timing and rolling average windows.
+A single-process TypeScript Discord bot and embedded HTTP web server built with `discord.js` v14 and Node.js 24 (`node:sqlite`, `node:http`). One SQLite database on a persistent Fly.io volume (`/app/data/maptap.db`). The HTTP server serves the compiled mobile-first React Companion Web App (`dist/public/`) and passcode-protected JSON API endpoints directly from the shared WAL-mode SQLite connection. Game dates are always taken from the paste text — never derived from the server clock or any timezone. Mountain Time (`mtNow()` / `mtToday()` in `src/config.ts`) is used only for scheduled summary timing and rolling average windows.
 
 ## Migration & Runtime Status
 
@@ -83,8 +83,8 @@ All slash commands in `src/commands/index.ts` call `deferReply()` before DB/Disc
 - **HTTP Server (`src/web/server.ts`) & Deep-Link Auth (`src/web/links.ts`)**:
   - `GET /api/health` is public (`200 { ok: true }`) for Fly.io `[http_service]` health checks (`auto_stop_machines = 'off'`, `min_machines_running = 1`).
   - All other `/api/*` endpoints require `verifyWebAccessKey` via `X-MapTap-Key` header or `?k=` query param (`401` otherwise): `/api/meta`, `/api/daily`, `/api/weekly`, `/api/monthly`, `/api/alltime`, `/api/handicap`, `/api/teams`, `/api/players`, `/api/players/:discordId`.
-  - Non-`/api/*` requests serve static files from `dist/web/` or fall back to `dist/web/index.html` for SPA deep links.
-- **Frontend (`web/` → `dist/web/`)**:
+  - Non-`/api/*` requests serve static files from `dist/public/` or fall back to `dist/public/index.html` for SPA deep links.
+- **Frontend (`web/` → `dist/public/`)**:
   - React 19 + Vite + Tailwind CSS + Motion (`motion/react`) + self-hosted `@fontsource-variable` fonts (zero external CDNs, iframe-safe `100dvh` layout, and a clean `ViewerAuthMode` hook ready for future Verified Discord Activity SDK cutover).
   - Individual boards & player profiles use the **Nautical Explorer Sea Chart** theme (Candlelit Dark Vellum canvas, swinging mariner's compass rose, cartouches, tall ships, and Kraken accents) with exact stored `roundEmojis`. Player profiles include an interactive `Heatmap | Bars` **Score History** visualization (`ScoreHistoryCard` + reusable `MiniHeatmapStrip`) sharing a 50-point cool-to-hot thermal scale (`<500` to `950–1000`), interactive tap/hover tooltips, and per-game Mon–Sun Drop-2 `countedInWeekly` flags from `/api/players/:discordId`.
   - Team Battles use the **Medieval Elemental Magma vs. Ocean** theme with dynamic roster sizes (`N vs M`) and full per-player daily point attribution (`team_avg_bonus + sum(net_points) === team.total`).
@@ -114,7 +114,7 @@ Exact parity with the SQLite schema on `/app/data/maptap.db` (plus additive `rou
 | Discord API (gateway & REST) | Receives messages, guild member updates, and slash command interactions |
 | `discord.js` v14 | Discord client, builders, link buttons, permissions |
 | `node:sqlite` & `node:http` (Node.js 24 built-ins) | Synchronous WAL-mode SQLite driver and embedded HTTP server |
-| React 19, Vite, Tailwind CSS, Motion, Lucide, `@fontsource-variable` | Build-time compiled static mobile web UI (`dist/web/`) |
+| React 19, Vite, Tailwind CSS, Motion, Lucide, `@fontsource-variable` | Build-time compiled static mobile web UI (`dist/public/`) |
 | `dotenv` | Loads `.env` for local development |
 | Fly.io | Hosting platform; persistent volume, `[http_service]` HTTPS routing, secret storage |
 | GitHub Actions | Triggers `flyctl deploy` on push to `main` |

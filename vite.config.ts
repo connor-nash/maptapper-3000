@@ -16,7 +16,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: "../dist/web",
+    outDir: "../dist/public",
     emptyOutDir: true,
   },
 });

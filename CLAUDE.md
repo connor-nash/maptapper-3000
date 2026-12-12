@@ -16,7 +16,7 @@
 - **Approved visual themes to carry into the Web App:**
   - *Individual / Daily / Weekly boards & Player views:* **Nautical Explorer Sea Chart** theme (Candlelit Dark Vellum canvas, radiating rhumb lines, swinging 16-point mariner's compass rose, antique brass cartouches & map scale bars, wax-seal rank medallions, bobbing tall ships, Kraken tentacles on Whiffs/Bungus/Shame Board, exact pasted MapTap round emojis, podium spotlight).
   - *Team Battles:* **Medieval Elemental Magma vs. Ocean** clash theme (volcanic lava/embers vs. crashing ocean swells, crossed-swords `VS` shield), including **per-player daily point attribution across the full dynamic rosters** (who earned/lost which points, who played for 0 bonus pts toward team avg, and who did not play).
-- **Verified Discord Activity readiness:** All fonts and assets in `web/` are self-hosted inside `dist/web/` with zero external CDNs so future transition into a Verified Discord Activity (`*.discordsays.com`) requires no UI rework.
+- **Verified Discord Activity readiness:** All fonts and assets in `web/` are self-hosted inside `dist/public/` with zero external CDNs so future transition into a Verified Discord Activity (`*.discordsays.com`) requires no UI rework.
 
 **When you are wrong or miss something:** Present the fix. No excuses, no spin, no framing a failure as partial success.
 
@@ -65,10 +65,10 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 | `src/handlers/listener.ts` | `MessageCreate` and `GuildMemberUpdate` handlers (score parsing, Bungus lock, latecomers, immediate achievements, shakeups, MaxG prank). |
 | `src/handlers/scheduler.ts` | 60-second tick loop that posts daily/weekly/monthly/team summary teasers at 7 AM MT, plus startup catch-up. |
 | `src/web/links.ts` | Secret passcode management (`WEB_ACCESS_KEY` / `bot_config.web_access_key`) and deep-link URL builder. |
-| `src/web/server.ts` | Embedded `node:http` server serving `dist/web/` and authenticated `/api/*` endpoints from SQLite. |
+| `src/web/server.ts` | Embedded `node:http` server serving `dist/public/` and authenticated `/api/*` endpoints from SQLite. |
 | `src/web/preview.ts` | Standalone zero-Discord-token preview server (`npm run preview:ui`) seeding `preview.db` for UI testing/critique. |
-| `web/` & `vite.config.ts` | Mobile-first React 19 + Vite + Tailwind + Motion Companion Web App compiled into `dist/web/`. |
-| `Dockerfile` | Multi-stage Node 24-slim image building `dist/` + `dist/web/` and mounting `/app/data` as the persistent SQLite volume. |
+| `web/` & `vite.config.ts` | Mobile-first React 19 + Vite + Tailwind + Motion Companion Web App compiled into `dist/public/`. |
+| `Dockerfile` | Multi-stage Node 24-slim image building `dist/` + `dist/public/` and mounting `/app/data` as the persistent SQLite volume. |
 | `fly.toml` | Fly.io app config: region, volume mount, `DB_PATH`, `PORT=8080`, always-on `[http_service]` routing. |
 | `.github/workflows/deploy.yml` | GitHub Actions: auto-deploys to Fly.io on every push to `main`. |
 | `env.example` | Template for local `.env` file. Only `DISCORD_TOKEN` is required. |
@@ -79,7 +79,7 @@ MapTapper 3000 is a TypeScript Discord bot built on `discord.js` v14 that tracks
 ## Deployment
 
 - **Platform:** Fly.io (free tier, `dfw` region), single shared-CPU machine with 1 GB RAM (`maptapper-3000`, machine `7841613cd99ee8`).
-- **Runtime:** `main` deploys the TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`) along with the embedded Companion Scoreboard Web App (`dist/web/`) and truncated Discord teasers to Fly.io.
+- **Runtime:** `main` deploys the TypeScript port (`discord.js` v14 + Node 24 `node:sqlite`) along with the embedded Companion Scoreboard Web App (`dist/public/`) and truncated Discord teasers to Fly.io.
 - **Database:** SQLite at `/app/data/maptap.db` on a persistent Fly volume named `data`. Never in-memory, never the container filesystem.
 - **CI/CD:** GitHub Actions deploys on every push to `main` via `flyctl deploy --remote-only`. The `FLY_API_TOKEN` secret must be set in the GitHub repo.
 - **Secrets:** Only `DISCORD_TOKEN` — set via `fly secrets set DISCORD_TOKEN=...`, never committed. Web passcode links auto-generate `bot_config.web_access_key` unless overridden by `WEB_ACCESS_KEY`.

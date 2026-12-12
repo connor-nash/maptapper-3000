@@ -855,7 +855,7 @@ function buildPlayerProfilePayload(discordId: string) {
 }
 
 export function createWebRequestHandler(
-  staticDir = path.resolve(process.cwd(), "dist/web"),
+  staticDir = path.resolve(process.cwd(), "dist/public"),
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const resolvedStaticRoot = path.resolve(staticDir);
 
