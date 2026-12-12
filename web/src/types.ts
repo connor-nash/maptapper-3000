@@ -18,6 +18,7 @@ export interface MetaResponse {
   teamBattleActive: boolean;
   latestTeamWeek: string | null;
   currentBungusId: string | null;
+  sexiestDiscordId: string | null;
   availableDates: string[];
   availableWeeks: {
     isoYear: number;
@@ -351,6 +352,7 @@ export interface PlayersListResponse {
     username: string;
     currentTeam: TeamKey | null;
     isBungus: boolean;
+    isSexiest: boolean;
     stats: PlayerStats;
   }[];
 }
@@ -373,6 +375,7 @@ export interface PlayerProfileResponse {
   currentWeekPeriod: string;
   currentTeam: TeamKey | null;
   isBungus: boolean;
+  isSexiest: boolean;
   teamBattleActive: boolean;
   legacyBest: number | null;
   stats: PlayerStats;

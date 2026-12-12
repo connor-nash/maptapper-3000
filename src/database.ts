@@ -431,12 +431,85 @@ export function getPlayerPerfectRoundsCount(playerId: number): number {
 }
 
 export function getPlayer69Count(playerId: number): number {
-  const row = getDb()
+  const rows = getDb()
+    .prepare("SELECT round_scores FROM scores WHERE player_id = ? AND is_legacy = 0")
+    .all(playerId) as { round_scores: string }[];
+  let count = 0;
+  for (const row of rows) {
+    count += (JSON.parse(row.round_scores) as number[]).filter((r) => r === 69).length;
+  }
+  return count;
+}
+
+export interface SexiestRow {
+  player_id: number;
+  discord_id: string;
+  username: string;
+  count: number;
+  reached_date: string;
+}
+
+export function getSexiestStandings(): SexiestRow[] {
+  const rows = getDb()
     .prepare(
-      "SELECT COUNT(*) as cnt FROM achievements WHERE player_id = ? AND achievement_type = 'sixty_nine'",
+      `SELECT s.player_id, s.game_date, s.round_scores, p.discord_id, p.username
+       FROM scores s JOIN players p ON p.id = s.player_id
+       WHERE s.is_legacy = 0
+       ORDER BY s.game_date, s.id`,
     )
-    .get(playerId) as { cnt: number } | undefined;
-  return row?.cnt ?? 0;
+    .all() as {
+    player_id: number;
+    game_date: string;
+    round_scores: string;
+    discord_id: string;
+    username: string;
+  }[];
+  const byPlayer = new Map<number, SexiestRow>();
+  for (const row of rows) {
+    const nines = (JSON.parse(row.round_scores) as number[]).filter((r) => r === 69).length;
+    if (nines === 0) continue;
+    const entry = byPlayer.get(row.player_id);
+    if (entry) {
+      entry.count += nines;
+      entry.reached_date = row.game_date;
+    } else {
+      byPlayer.set(row.player_id, {
+        player_id: row.player_id,
+        discord_id: row.discord_id,
+        username: row.username,
+        count: nines,
+        reached_date: row.game_date,
+      });
+    }
+  }
+  return [...byPlayer.values()].sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.reached_date.localeCompare(b.reached_date) ||
+      a.player_id - b.player_id,
+  );
+}
+
+export function runFourBangerBackfill(): void {
+  if (getConfig("four_banger_backfill_done")) return;
+  const rows = getDb()
+    .prepare("SELECT player_id, game_date, round_scores FROM scores WHERE is_legacy = 0")
+    .all() as { player_id: number; game_date: string; round_scores: string }[];
+  for (const row of rows) {
+    const hundreds = (JSON.parse(row.round_scores) as number[]).filter((r) => r === 100).length;
+    if (hundreds < 4) continue;
+    if (!hasAchievement(row.player_id, "four_banger", row.game_date)) {
+      recordAchievement(row.player_id, "four_banger", row.game_date, {
+        perfect_rounds: hundreds,
+      });
+    }
+    getDb()
+      .prepare(
+        "DELETE FROM achievements WHERE player_id = ? AND achievement_type = 'turkey' AND period = ?",
+      )
+      .run(row.player_id, row.game_date);
+  }
+  setConfig("four_banger_backfill_done", "1");
 }
 
 export function getPlayerFumbleCount(playerId: number): number {
@@ -531,7 +604,7 @@ export function resetAllData(): void {
     DELETE FROM weekly_team_results;
     DELETE FROM players;
   `);
-  deleteConfigKeys(["last_top3", "current_bungus_id"]);
+  deleteConfigKeys(["last_top3", "current_bungus_id", "sexiest_player_id"]);
 }
 
 // --- Summaries ---

@@ -172,6 +172,14 @@ export async function handleMessage(message: MessageLike): Promise<void> {
     await message.channel.send({ embeds: [embed] });
   }
 
+  const crown = ach.checkSexiestCrown(false);
+  if (crown) {
+    const previousUsername = crown.previousDiscordId
+      ? (db.getPlayerByDiscordId(crown.previousDiscordId)?.username ?? null)
+      : null;
+    await message.channel.send({ embeds: [embeds.sexiestCrownEmbed(crown, previousUsername)] });
+  }
+
   if (
     String(message.author.id) === MAXG_DISCORD_ID &&
     parsed.finalScore > CHEAT_ALERT_THRESHOLD &&

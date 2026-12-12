@@ -99,6 +99,7 @@ export class Scheduler {
     const today = mtToday();
     const yesterday = addDays(today, -1);
     await this.postOnce("daily", yesterday, () => this.postDailySummary(channel, yesterday));
+    await this.runSafely("Sexiest crown", () => this.announceSexiestCrown(channel));
 
     // Always target the most recently completed week/month so a missed Monday or 1st still posts.
     const lastWeek = addDays(today, -(weekdayIndex(today) + 7));
@@ -189,6 +190,15 @@ export class Scheduler {
       "last_top3",
       JSON.stringify(currentTop3.map(([username, best_score]) => ({ username, best_score }))),
     );
+  }
+
+  private async announceSexiestCrown(channel: SchedulerChannel): Promise<void> {
+    const crown = ach.checkSexiestCrown(true);
+    if (!crown) return;
+    const previousUsername = crown.previousDiscordId
+      ? (db.getPlayerByDiscordId(crown.previousDiscordId)?.username ?? null)
+      : null;
+    await channel.send({ embeds: [embeds.sexiestCrownEmbed(crown, previousUsername)] });
   }
 
   private async postDailySummary(channel: SchedulerChannel, forDate: string): Promise<void> {

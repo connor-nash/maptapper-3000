@@ -12,6 +12,7 @@ import {
   isoWeekDateRange,
   MAPTAP_URL,
   parseIsoDate,
+  SEXIEST_EMOJI,
   TeamKey,
   TEAMS,
 } from "./config.js";
@@ -102,10 +103,12 @@ function taggedName(
   teamMap?: Record<string, TeamKey> | null,
 ): string {
   const escaped = escapeMarkdown(username);
+  const marker =
+    discordId && discordId === db.getConfig("sexiest_player_id") ? ` ${SEXIEST_EMOJI}` : "";
   if (teamMap && discordId && teamMap[discordId]) {
-    return `${TEAMS[teamMap[discordId]].emoji} ${escaped}`;
+    return `${TEAMS[teamMap[discordId]].emoji} ${escaped}${marker}`;
   }
-  return escaped;
+  return `${escaped}${marker}`;
 }
 
 function addListField(embed: EmbedBuilder, name: string, lines: string[]): void {
@@ -483,7 +486,7 @@ export function playerStatsEmbed(
       { name: "🎯 Perfect Scores", value: String(stats.perfect_scores), inline: true },
       { name: "💯 Perfect Rounds", value: String(stats.perfect_rounds), inline: true },
       { name: "🫗 Fumbles", value: String(stats.fumbles), inline: true },
-      { name: "🇰🇿 Nice", value: String(stats.nice_count), inline: true },
+      { name: `${SEXIEST_EMOJI} Sixty-Nines`, value: String(stats.nice_count), inline: true },
     );
 
   if (showTeamRecord) {
@@ -498,6 +501,7 @@ export function playerStatsEmbed(
 const ACHIEVEMENT_LABELS: Record<string, string> = {
   perfect_score: "🎯 Perfect Score (1000)",
   turkey: "🦃 The Turkey (3× 100 in one game)",
+  four_banger: "4️⃣ 4 Banger (4× 100 in one game)",
   fumble: "🏈 Fumble",
   twinsies: "👯 Twinsies",
   lost_bud: "🗺️ I Think Yer Fuckin' Lost Bud",
@@ -906,6 +910,29 @@ export function monthlyAchievementsFields(
   return fields;
 }
 
+export function sexiestCrownEmbed(
+  crown: ach.SexiestCrown,
+  previousUsername: string | null,
+): EmbedBuilder {
+  const { holder, standings } = crown;
+  const plural = holder.count === 1 ? "round" : "rounds";
+  const description = previousUsername
+    ? `**${escapeMarkdown(holder.username)}** dethrones **${escapeMarkdown(previousUsername)}** with **${holder.count}** sixty-nine ${plural}.`
+    : `**${escapeMarkdown(holder.username)}** takes the crown with **${holder.count}** sixty-nine ${plural}.`;
+  const embed = new EmbedBuilder()
+    .setTitle(`${SEXIEST_EMOJI} SEXIEST PLAYER ALIVE`)
+    .setDescription(description)
+    .setColor(0xe91e63);
+  const runnersUp = standings.slice(1, 3).map((r) => {
+    const note = r.count === holder.count ? " (tied, got there later)" : "";
+    return `${escapeMarkdown(r.username)} — ${r.count}${note}`;
+  });
+  if (runnersUp.length > 0) {
+    embed.addFields({ name: "Runners-up", value: runnersUp.join("\n"), inline: false });
+  }
+  return embed;
+}
+
 export function immediateAchievementEmbed(
   username: string,
   _discordId: string,
@@ -925,6 +952,12 @@ export function immediateAchievementEmbed(
       .setTitle("🦃 THE TURKEY")
       .setDescription(`**${username}** hit ${m.perfect_rounds} perfect 100s in one game. Gobble gobble.`)
       .setColor(EMBED_COLOR);
+  }
+  if (t === "four_banger") {
+    return new EmbedBuilder()
+      .setTitle("4️⃣ 4 BANGER")
+      .setDescription(`**${username}** put up ${m.perfect_rounds} perfect 100s in one game. Four. Banger.`)
+      .setColor(0xffd700);
   }
   if (t === "score_milestone") {
     const milestone = m.milestone as number;

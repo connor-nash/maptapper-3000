@@ -11,7 +11,7 @@ import {
   SailingShipDivider,
   WaxSealRank,
 } from "../components/NauticalArt";
-import { RoundPills, TeamBadge } from "../components/RoundPills";
+import { RoundPills, SexiestMarker, TeamBadge } from "../components/RoundPills";
 import {
   AllTimeResponse,
   DailyResponse,
@@ -55,9 +55,11 @@ interface PodiumItem {
 function PodiumSpotlight({
   items,
   onSelectPlayer,
+  sexiestDiscordId,
 }: {
   items: PodiumItem[];
   onSelectPlayer: (discordId: string) => void;
+  sexiestDiscordId: string | null;
 }) {
   if (items.length === 0) return null;
   const first = items[0];
@@ -97,7 +99,7 @@ function PodiumSpotlight({
                 <div className="mt-1.5 flex max-w-full items-center gap-1">
                   {item.team && <TeamBadge team={item.team} compact />}
                   <span className="truncate text-xs font-semibold text-[#f4ead5]">
-                    {item.username}
+                    {item.username}<SexiestMarker active={sexiestDiscordId === item.discordId} />
                   </span>
                 </div>
                 <div
@@ -414,6 +416,7 @@ export function BoardsView({
                       sublabel: `#${s.rank} today`,
                     }))}
                     onSelectPlayer={selectPlayer}
+                    sexiestDiscordId={meta.sexiestDiscordId}
                   />
 
                   {daily.twinsies.length > 0 && (
@@ -568,7 +571,7 @@ export function BoardsView({
                                 <WaxSealRank rank={row.rank} size="sm" />
                                 <TeamBadge team={row.team} compact />
                                 <span className="truncate text-sm font-semibold text-[#f4ead5]">
-                                  {row.username}
+                                  {row.username}<SexiestMarker active={meta.sexiestDiscordId === row.discordId} />
                                 </span>
                               </div>
                               <span className="font-mono text-base font-bold text-[#f2d28b] tabular-nums">
@@ -625,6 +628,7 @@ export function BoardsView({
                       sublabel: `${s.bestScore} best · ${s.gamesPlayed}/7`,
                     }))}
                     onSelectPlayer={selectPlayer}
+                    sexiestDiscordId={meta.sexiestDiscordId}
                   />
 
                   <div className="mt-3 space-y-2.5">
@@ -773,7 +777,7 @@ export function BoardsView({
                                   <TeamBadge team={row.team} compact />
                                   <div className="min-w-0">
                                     <div className="truncate text-sm font-semibold text-[#f4ead5]">
-                                      {row.username}
+                                      {row.username}<SexiestMarker active={meta.sexiestDiscordId === row.discordId} />
                                     </div>
                                     <div className="text-[11px] text-[#baa98c]">
                                       {row.bestScore} best · {row.gamesPlayed}/7 days
@@ -886,6 +890,7 @@ export function BoardsView({
                       sublabel: `${s.bestScore} best · ${s.gamesPlayed}/${monthly.daysInMonth}d`,
                     }))}
                     onSelectPlayer={selectPlayer}
+                    sexiestDiscordId={meta.sexiestDiscordId}
                   />
 
                   {(monthly.awards.mostImproved ||
@@ -984,7 +989,7 @@ export function BoardsView({
                             <WaxSealRank rank={row.rank} size="sm" />
                             <div className="min-w-0">
                               <div className="truncate text-sm font-semibold text-[#f4ead5]">
-                                {row.username}
+                                {row.username}<SexiestMarker active={meta.sexiestDiscordId === row.discordId} />
                               </div>
                               <div className="text-[11px] text-[#baa98c]">
                                 {row.bestScore} best · {row.gamesPlayed}/{monthly.daysInMonth} days
@@ -1053,6 +1058,7 @@ export function BoardsView({
                       sublabel: `${s.avgScore.toFixed(0)} avg · ${s.gamesPlayed}g`,
                     }))}
                     onSelectPlayer={selectPlayer}
+                    sexiestDiscordId={meta.sexiestDiscordId}
                   />
                   <SailingShipDivider label="Hall of Records" />
                   <CartoucheCard scaleBar>
@@ -1069,7 +1075,7 @@ export function BoardsView({
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate text-sm font-semibold text-[#f4ead5]">
-                                  {row.username}
+                                  {row.username}<SexiestMarker active={meta.sexiestDiscordId === row.discordId} />
                                 </span>
                                 {row.isSeededOnly && (
                                   <span className="rounded border border-[#d8aa5b]/30 bg-[#d8aa5b]/15 px-1.5 py-0.5 text-[9px] text-[#f2d28b]">
@@ -1113,7 +1119,7 @@ export function BoardsView({
                             </span>
                             <div className="min-w-0">
                               <div className="truncate text-sm font-semibold text-[#f4ead5]">
-                                {row.username}
+                                {row.username}<SexiestMarker active={meta.sexiestDiscordId === row.discordId} />
                               </div>
                               <div className="text-[11px] text-rose-200/70">
                                 {row.avgScore.toFixed(0)} avg · {row.gamesPlayed} games
@@ -1178,6 +1184,7 @@ export function BoardsView({
                       sublabel: `raw ${e.raw} (${e.handicapDelta >= 0 ? "+" : ""}${e.handicapDelta.toFixed(0)})`,
                     }))}
                     onSelectPlayer={selectPlayer}
+                    sexiestDiscordId={meta.sexiestDiscordId}
                   />
 
                   <SailingShipDivider label="Calibrated" />
@@ -1199,7 +1206,7 @@ export function BoardsView({
                                 <TeamBadge team={entry.team} compact />
                                 <div className="min-w-0">
                                   <div className="truncate text-sm font-semibold text-[#f4ead5]">
-                                    {entry.username}
+                                    {entry.username}<SexiestMarker active={meta.sexiestDiscordId === entry.discordId} />
                                   </div>
                                   <div className="text-[11px] text-[#baa98c]">
                                     Raw {entry.raw} · 30d avg {entry.personalAvg.toFixed(1)} ·{" "}

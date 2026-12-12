@@ -197,12 +197,23 @@ describe("Companion Web API & Passcode Deep Links", () => {
     expect(profileRes.statusCode).toBe(200);
     const profile = JSON.parse(profileRes.body) as {
       username: string;
+      isSexiest: boolean;
       today: string;
       currentWeekPeriod: string;
       recentGames: unknown[];
       achievements: unknown[];
     };
     expect(profile.username).toBe("Connor");
+    expect(profile.isSexiest).toBe(false);
+    db.setConfig("sexiest_player_id", "1001");
+    const marked = JSON.parse(invokeHandler(handler, "/api/players/1001", hdrs).body) as {
+      isSexiest: boolean;
+    };
+    expect(marked.isSexiest).toBe(true);
+    const meta = JSON.parse(invokeHandler(handler, "/api/meta", hdrs).body) as {
+      sexiestDiscordId: string | null;
+    };
+    expect(meta.sexiestDiscordId).toBe("1001");
     expect(profile.today).toBe("2026-12-11");
     expect(profile.currentWeekPeriod).toBe("2026-W50");
     expect(profile.recentGames.length).toBeGreaterThan(0);

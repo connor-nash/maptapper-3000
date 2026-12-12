@@ -70,7 +70,13 @@ export function checkImmediateAchievements(
   }
 
   const perfectCount = roundScores.filter((r) => r === 100).length;
-  if (perfectCount >= 3 && !db.hasAchievement(playerId, "turkey", gameDate)) {
+  if (perfectCount >= 4) {
+    if (!db.hasAchievement(playerId, "four_banger", gameDate)) {
+      const meta = { perfect_rounds: perfectCount };
+      db.recordAchievement(playerId, "four_banger", gameDate, meta);
+      results.push({ type: "four_banger", metadata: meta });
+    }
+  } else if (perfectCount === 3 && !db.hasAchievement(playerId, "turkey", gameDate)) {
     const meta = { perfect_rounds: perfectCount };
     db.recordAchievement(playerId, "turkey", gameDate, meta);
     results.push({ type: "turkey", metadata: meta });
@@ -127,6 +133,23 @@ export function checkImmediateAchievements(
   }
 
   return results;
+}
+
+export interface SexiestCrown {
+  holder: db.SexiestRow;
+  previousDiscordId: string | null;
+  standings: db.SexiestRow[];
+}
+
+export function checkSexiestCrown(announceFirst: boolean): SexiestCrown | null {
+  const standings = db.getSexiestStandings();
+  const holder = standings[0];
+  if (!holder) return null;
+  const stored = db.getConfig("sexiest_player_id");
+  if (stored === holder.discord_id) return null;
+  if (!stored && !announceFirst) return null;
+  db.setConfig("sexiest_player_id", holder.discord_id);
+  return { holder, previousDiscordId: stored, standings };
 }
 
 export function checkDailyAchievements(gameDate: string): PeriodAchievement[] {

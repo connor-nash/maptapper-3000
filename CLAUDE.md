@@ -181,6 +181,8 @@ export interface ParsedScore {
 "current_bungus_id"       # Discord ID (string) of the current Bungus Jones nickname holder
 "maxg_cheat_alert_fired"  # "1" once MaxG's one-time >930 cheat callout has triggered
 "web_access_key"          # Auto-generated passcode appended to Discord link buttons (?k=...)
+"sexiest_player_id"       # Discord ID of the current Sexiest Player Alive (most 69 rounds; tie = reached count first); unset until first 7 AM crowning
+"four_banger_backfill_done" # "1" once the one-time 4 Banger backfill has run
 ```
 
 ---

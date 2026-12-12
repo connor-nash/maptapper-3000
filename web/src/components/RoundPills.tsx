@@ -24,6 +24,16 @@ export function TeamBadge({ team, compact = false }: { team: TeamKey | null; com
   );
 }
 
+export function SexiestMarker({ active }: { active: boolean }) {
+  if (!active) return null;
+  return (
+    <span title="Sexiest Player Alive" aria-label="Sexiest Player Alive">
+      {" "}
+      😏
+    </span>
+  );
+}
+
 function pillTone(score: number): string {
   if (score === 100) return "border-[#f2d28b]/55 bg-[#d8aa5b]/20 text-[#fae5ad]";
   if (score >= 90) return "border-emerald-400/35 bg-emerald-500/12 text-emerald-100";

@@ -1,9 +1,26 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { EmbedBuilder } from "discord.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pad2 } from "../src/config.js";
+import * as db from "../src/database.js";
 import * as embeds from "../src/embeds.js";
 
 const DISCORD_EMBED_TOTAL_LIMIT = 6000;
+
+let tempDir: string;
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "maptap-embeds-"));
+  db.setDbPathForTests(path.join(tempDir, "test.db"));
+  db.initDb();
+});
+
+afterEach(() => {
+  db.setDbPathForTests(null);
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
 
 function scoreRow(i: number) {
   return {

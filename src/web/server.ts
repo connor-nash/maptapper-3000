@@ -134,6 +134,7 @@ function buildMetaPayload() {
     teamBattleActive,
     latestTeamWeek,
     currentBungusId: db.getConfig("current_bungus_id"),
+    sexiestDiscordId: db.getConfig("sexiest_player_id"),
     availableDates,
     availableWeeks,
     availableMonths,
@@ -729,6 +730,7 @@ function buildPlayersPayload() {
     ? db.getTeamMapForWeek(currWeek.isoYear, currWeek.isoWeek)
     : {};
   const bungusId = db.getConfig("current_bungus_id");
+  const sexiestId = db.getConfig("sexiest_player_id");
 
   const players = db
     .getAllPlayers()
@@ -741,6 +743,7 @@ function buildPlayersPayload() {
         isSeededOnly: p.discord_id.startsWith("seed:") && stats.games_played === 0,
         currentTeam: teamMap[p.discord_id] ?? null,
         isBungus: Boolean(bungusId && bungusId === p.discord_id),
+        isSexiest: Boolean(sexiestId && sexiestId === p.discord_id),
         stats,
       };
     })
@@ -846,6 +849,7 @@ function buildPlayerProfilePayload(discordId: string) {
     currentWeekPeriod,
     currentTeam: teamMap[player.discord_id] ?? null,
     isBungus: Boolean(bungusId && bungusId === player.discord_id),
+    isSexiest: db.getConfig("sexiest_player_id") === player.discord_id,
     teamBattleActive,
     legacyBest,
     stats,

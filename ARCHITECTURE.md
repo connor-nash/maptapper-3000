@@ -16,6 +16,7 @@ A single-process TypeScript Discord bot and embedded HTTP web server built with 
 2. Before logging into Discord:
    - `db.initDb()` creates tables (`WAL` mode, foreign keys on) and runs any pending additive migrations (`is_legacy`, `round_emojis` columns on `scores`).
    - `seedLegacyScores()` inserts the three pre-bot best scores if no legacy rows exist yet.
+   - `runFourBangerBackfill()` (once, guarded by `bot_config.four_banger_backfill_done`) silently awards `four_banger` for every past game with four or more 100s and removes that game's `turkey`.
    - `getWebAccessKey()` reads `WEB_ACCESS_KEY` or initializes/loads `bot_config.web_access_key`.
    - `startWebServer(PORT)` binds the embedded HTTP server on `0.0.0.0:PORT` (`8080` on Fly.io via `fly.toml`, `3000` locally).
 3. On `ClientReady`:
@@ -47,7 +48,8 @@ When a user pastes a MapTap share into the configured channel:
    - `teams.assignLatecomer(gameYear, gameWeek, playerId)` — if teams exist for that game's ISO week and the player wasn't drafted, assigns them to the smaller team (tiebreaker: lower pre-week `draft_avg`), reacts with the team emoji (`🌋`/`🌊`), announces it in the channel, and assigns their hoisted Discord team role if the score is for the current week.
    - Compares new all-time top 3 against `preRows`; posts `shakeupEmbed` and updates `bot_config.last_top3` on change.
    - Compares new all-time bottom 3 against `preLowRows`; posts `shameBoardEmbed` on change.
-   - `ach.checkImmediateAchievements(...)` checks `perfect_score`, `turkey`, `score_milestone`, `perfect_round_milestone`, `sixty_nine`, `fumble`, `deja_vu` and posts an embed for each.
+   - `ach.checkImmediateAchievements(...)` checks `perfect_score`, `turkey` (exactly three 100s), `four_banger` (four or more 100s, replaces Turkey), `score_milestone`, `perfect_round_milestone`, `sixty_nine`, `fumble`, `deja_vu` and posts an embed for each.
+   - `ach.checkSexiestCrown(false)`: if a different player now holds the **Sexiest Player Alive** crown (most individual 69 rounds all time; tiebreak = who reached that count first), posts `sexiestCrownEmbed` and stores `bot_config.sexiest_player_id`. It never makes the very first crowning (stored id unset) — that is left to the 7 AM scheduler.
    - One-time prank check: if `message.author.id === MAXG_DISCORD_ID`, `finalScore > CHEAT_ALERT_THRESHOLD` (930), and `bot_config.maxg_cheat_alert_fired` is unset, marks it fired, reacts `🚨`, and posts `embeds.cheatDetectedEmbed()`.
 
 ---
@@ -70,7 +72,7 @@ All slash commands in `src/commands/index.ts` call `deferReply()` before DB/Disc
 
 `src/handlers/scheduler.ts` checks every 60 seconds; at or after `07:00` MT it runs `postPendingSummaries()`. `startupCatchup()` also runs `postPendingSummaries()` on boot when the current MT time is at or after `07:00` MT.
 
-- **Daily** — posts a single combined `dailyMorningTeaserEmbed` showing yesterday's Top 3 podium, player count & group average, `twinsies` (if triggered), and a brief `Week N Team Battle` scoreline + yesterday's result when active, paired with deep-link buttons (`🗺️ Open Full Recap` and `⚔️ Week N Team Battle`).
+- **Daily** — posts a single combined `dailyMorningTeaserEmbed` showing yesterday's Top 3 podium, player count & group average, `twinsies` (if triggered), and a brief `Week N Team Battle` scoreline + yesterday's result when active, paired with deep-link buttons (`🗺️ Open Full Recap` and `⚔️ Week N Team Battle`). Right after, `checkSexiestCrown(true)` posts the Sexiest Player Alive announcement the first time and whenever the crown has changed hands.
 - **Weekly** — targets the most recently completed ISO week. Posts `weeklyTeaserEmbed` (Top 3 Drop-2 averages, `💩 Bungus Jones` callout, `lost_bud`) + button to `/weekly/:week`, and crowns `Bungus Jones` in Discord nicknames (`handleMemberUpdate` reverts escape attempts).
 - **Team Results (`team_results`)** — gated behind `teams.isTeamBattleActive()`. Posts `teamBattleTeaserEmbed(..., true)` + button to `/teams/:week`, saves `weekly_team_results`, and awards `team_champion` achievements.
 - **Team Draft (`team_draft`)** — gated behind `teams.isTeamBattleActive()`. Syncs `/teamrules` and `/leaderboard` `teams` view on launch, snake-drafts eligible players (≥1 game in completed week) into `🌋 Team Magma` and `🌊 Team Ocean`, posts `teamDraftTeaserEmbed` + button to `/teams/:week?tab=draft` (plus `teamRulesEmbed` once via `team_rules` / `initial`), and syncs hoisted colored Discord roles.

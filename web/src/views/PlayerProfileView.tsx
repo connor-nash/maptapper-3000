@@ -8,7 +8,7 @@ import {
   MarinersCompassRose,
   SailingShipDivider,
 } from "../components/NauticalArt";
-import { RoundPills, TeamBadge } from "../components/RoundPills";
+import { RoundPills, SexiestMarker, TeamBadge } from "../components/RoundPills";
 import { ScoreHistoryCard } from "../components/ScoreHistory";
 import { PlayerProfileResponse } from "../types";
 import { fmtShortDayDate } from "../utils/format";
@@ -16,6 +16,7 @@ import { fmtShortDayDate } from "../utils/format";
 const ACHIEVEMENT_NAMES: Record<string, string> = {
   perfect_score: "🎯 Perfect Score (1000)",
   turkey: "🦃 The Turkey",
+  four_banger: "4️⃣ 4 Banger",
   fumble: "🏈 Fumble",
   twinsies: "👯 Twinsies",
   lost_bud: "🗺️ Lost Bud",
@@ -164,6 +165,7 @@ export function PlayerProfileView({
         <div className="relative z-10 p-4">
           <h2 className="font-display text-lg font-bold tracking-wide text-[#f4ead5]">
             👤 {profile.username}
+            <SexiestMarker active={profile.isSexiest} />
           </h2>
           <p className="mt-0.5 text-xs text-[#c7b89c]">
             Total cumulative points:{" "}
@@ -219,7 +221,7 @@ export function PlayerProfileView({
               🫗 {s.fumbles} Fumbles
             </span>
             <span className="rounded-lg border border-[#d8aa5b]/20 bg-black/25 px-2.5 py-1">
-              🇰🇿 {s.nice_count} Nice
+              😏 {s.nice_count} Sixty-Nines
             </span>
           </div>
         </div>

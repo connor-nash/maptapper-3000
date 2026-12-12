@@ -29,6 +29,7 @@ async function main(): Promise<void> {
 
   db.initDb();
   seedLegacyScores();
+  db.runFourBangerBackfill();
   getWebAccessKey();
 
   const port = Number(process.env.PORT ?? 3000);

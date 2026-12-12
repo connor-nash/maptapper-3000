@@ -60,6 +60,8 @@ export const TEAM_WEEKLY_WEIGHTS = {
   lostBud: -300,
 };
 
+export const SEXIEST_EMOJI = "😏";
+
 export const MAXG_DISCORD_ID = "1560362751275171884";
 export const CHEAT_ALERT_THRESHOLD = 930;
 

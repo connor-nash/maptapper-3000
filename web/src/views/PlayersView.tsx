@@ -8,7 +8,7 @@ import {
   MarinersCompassRose,
   SailingShipDivider,
 } from "../components/NauticalArt";
-import { TeamBadge } from "../components/RoundPills";
+import { SexiestMarker, TeamBadge } from "../components/RoundPills";
 import { PlayersListResponse } from "../types";
 
 export function PlayersView({
@@ -118,6 +118,7 @@ export function PlayersView({
                   <TeamBadge team={p.currentTeam} compact />
                   <span className="truncate text-sm font-semibold text-[#f4ead5]">
                     {p.username}
+                    <SexiestMarker active={p.isSexiest} />
                   </span>
                   {p.isBungus && (
                     <span className="rounded-full border border-rose-400/45 bg-rose-950/70 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
